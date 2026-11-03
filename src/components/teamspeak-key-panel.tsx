@@ -77,8 +77,12 @@ export function TeamSpeakKeyPanel({
     setCreating(false);
 
     const data = (await response.json().catch(() => null)) as { token?: string; error?: string } | null;
-    if (!response.ok || !data?.token) {
-      setMessage(data?.error ?? "Could not create Server Admin privilege key.");
+    if (!response.ok) {
+      setMessage(data?.error ?? `Could not create Server Admin privilege key (HTTP ${response.status}).`);
+      return;
+    }
+    if (!data?.token) {
+      setMessage("TeamSpeak did not return a privilege key. Check the panel service logs.");
       return;
     }
 

@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { createTeamSpeakPrivilegeKey, getTeamSpeakServerGroups } from "@/lib/teamspeak-admin";
+import { createTeamSpeakPrivilegeKey } from "@/lib/teamspeak-admin";
+
+const SERVER_ADMIN_GROUP_ID = "6";
 
 const keySchema = z.object({
   description: z.string().max(120).optional().default("Created from Intuitive Gamepanel"),
@@ -25,23 +27,25 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   }
 
   try {
-    const { groups } = await getTeamSpeakServerGroups(server);
-    const serverAdminGroup =
-      groups.find((group) => group.name.trim().toLowerCase() === "server admin") ??
-      groups.find((group) => group.id === "6");
+    const result = await createTeamSpeakPrivilegeKey(server, {
+      groupId: SERVER_ADMIN_GROUP_ID,
+      description: parsed.data.description || "Created from Intuitive Gamepanel",
+    });
 
-    if (!serverAdminGroup) {
-      return NextResponse.json(
-        { error: "The Server Admin group could not be found on this TeamSpeak server." },
-        { status: 409 },
-      );
+    if (!result.token) {
+      throw new Error("TeamSpeak accepted the request but did not return a privilege key.");
     }
 
-    return NextResponse.json(await createTeamSpeakPrivilegeKey(server, {
-      groupId: serverAdminGroup.id,
-      description: parsed.data.description || "Created from Intuitive Gamepanel",
-    }));
+    return NextResponse.json(result);
   } catch (error) {
+    console.error("TeamSpeak Server Admin privilege key creation failed", {
+      teamspeakId: id,
+      host: server.host,
+      queryPort: server.queryPort,
+      voicePort: server.voicePort,
+      error: error instanceof Error ? error.message : String(error),
+    });
+
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Could not create privilege key." },
       { status: 502 },

@@ -256,9 +256,19 @@ export async function createTeamSpeakPrivilegeKey(
     description: string;
   },
 ) {
-  const result = await runAuthenticatedQuery(config, [
-    `privilegekeyadd tokentype=0 tokenid1=${Number(settings.groupId)} tokenid2=0 tokendescription=${escapeServerQueryValue(settings.description)}`,
-  ]);
+  const argumentsText = `tokentype=0 tokenid1=${Number(settings.groupId)} tokenid2=0 tokendescription=${escapeServerQueryValue(settings.description)}`;
+  let result: CommandResult;
+
+  try {
+    result = await runAuthenticatedQuery(config, [`privilegekeyadd ${argumentsText}`]);
+  } catch (error) {
+    if (!String(error).toLowerCase().includes("command not found")) {
+      throw error;
+    }
+
+    result = await runAuthenticatedQuery(config, [`tokenadd ${argumentsText}`]);
+  }
+
   const fields = parseFields(result.lines.find((line) => line.includes("token=")) ?? "");
 
   return { token: fields.token ?? "" };
