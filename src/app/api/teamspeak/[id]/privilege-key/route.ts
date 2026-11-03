@@ -1,22 +1,16 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireUser } from "@/lib/auth";
+import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { canAccessTeamSpeak } from "@/lib/teamspeak-access";
-import { createTeamSpeakPrivilegeKey } from "@/lib/teamspeak-admin";
+import { createTeamSpeakPrivilegeKey, getTeamSpeakServerGroups } from "@/lib/teamspeak-admin";
 
 const keySchema = z.object({
-  groupId: z.string().regex(/^\d+$/),
-  description: z.string().max(120).default("Created from Intuitive Gamepanel"),
+  description: z.string().max(120).optional().default("Created from Intuitive Gamepanel"),
 });
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
-  const user = await requireUser();
+  await requireAdmin();
   const { id } = await context.params;
-
-  if (!(await canAccessTeamSpeak(user, id))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
 
   const parsed = keySchema.safeParse(await request.json());
 
@@ -31,7 +25,22 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   }
 
   try {
-    return NextResponse.json(await createTeamSpeakPrivilegeKey(server, parsed.data));
+    const { groups } = await getTeamSpeakServerGroups(server);
+    const serverAdminGroup =
+      groups.find((group) => group.name.trim().toLowerCase() === "server admin") ??
+      groups.find((group) => group.id === "6");
+
+    if (!serverAdminGroup) {
+      return NextResponse.json(
+        { error: "The Server Admin group could not be found on this TeamSpeak server." },
+        { status: 409 },
+      );
+    }
+
+    return NextResponse.json(await createTeamSpeakPrivilegeKey(server, {
+      groupId: serverAdminGroup.id,
+      description: parsed.data.description || "Created from Intuitive Gamepanel",
+    }));
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Could not create privilege key." },

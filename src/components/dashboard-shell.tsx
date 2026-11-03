@@ -25,6 +25,7 @@ import {
 import Link from "next/link";
 import { BrandLogo } from "./brand-logo";
 import { NotificationsPanel } from "./notifications-panel";
+import { TeamSpeakKeyPanel } from "./teamspeak-key-panel";
 import type { SessionUser } from "@/lib/auth";
 
 type Role = "ADMIN" | "USER" | "STARTUP_USER";
@@ -192,13 +193,13 @@ export function DashboardShell({ currentUser }: { currentUser: SessionUser }) {
       setServers(data.servers);
     }
 
-    const teamspeakResponse = await fetch("/api/teamspeak");
-    if (teamspeakResponse.ok) {
-      const data = await teamspeakResponse.json();
-      setTeamspeakServers(data.servers);
-    }
-
     if (isAdmin) {
+      const teamspeakResponse = await fetch("/api/teamspeak");
+      if (teamspeakResponse.ok) {
+        const data = await teamspeakResponse.json();
+        setTeamspeakServers(data.servers);
+      }
+
       const userResponse = await fetch("/api/users");
       if (userResponse.ok) {
         const data = await userResponse.json();
@@ -330,9 +331,11 @@ export function DashboardShell({ currentUser }: { currentUser: SessionUser }) {
           <NavButton active={view === "servers"} onClick={() => setView("servers")} icon={Server} collapsed={sidebarCollapsed}>
             Servers
           </NavButton>
-          <NavButton active={view === "teamspeak"} onClick={() => setView("teamspeak")} icon={Activity} collapsed={sidebarCollapsed}>
-            TeamSpeak
-          </NavButton>
+          {isAdmin ? (
+            <NavButton active={view === "teamspeak"} onClick={() => setView("teamspeak")} icon={Activity} collapsed={sidebarCollapsed}>
+              TeamSpeak
+            </NavButton>
+          ) : null}
           <NavButton active={view === "alerts"} onClick={() => setView("alerts")} icon={BellRing} collapsed={sidebarCollapsed}>
             Alerts
           </NavButton>
@@ -435,10 +438,8 @@ export function DashboardShell({ currentUser }: { currentUser: SessionUser }) {
               Loading panel...
             </div>
           ) : view === "teamspeak" ? (
-            <TeamSpeakPanel
-              isAdmin={isAdmin}
+            <TeamSpeakKeyPanel
               servers={teamspeakServers}
-              users={users}
               reload={loadData}
               setMessage={setMessage}
             />
@@ -467,9 +468,11 @@ export function DashboardShell({ currentUser }: { currentUser: SessionUser }) {
         <MobileButton active={view === "servers"} onClick={() => setView("servers")} icon={LayoutDashboard}>
           Servers
         </MobileButton>
-        <MobileButton active={view === "teamspeak"} onClick={() => setView("teamspeak")} icon={Activity}>
-          TS3
-        </MobileButton>
+        {isAdmin ? (
+          <MobileButton active={view === "teamspeak"} onClick={() => setView("teamspeak")} icon={Activity}>
+            TS3
+          </MobileButton>
+        ) : <span />}
         <MobileButton active={view === "alerts"} onClick={() => setView("alerts")} icon={BellRing}>
           Alerts
         </MobileButton>
@@ -2769,7 +2772,6 @@ function UserForm({
           </section>
 
           <ServerCheckboxes servers={servers} selected={[]} />
-          <TeamSpeakCheckboxes servers={teamspeakServers} selected={[]} />
 
           <div className="flex flex-wrap gap-2">
             <button className="gp-btn gp-btn-primary">
@@ -2831,7 +2833,6 @@ function UserEditor({
         </select>
       </div>
       <ServerCheckboxes servers={servers} selected={user.serverIds} />
-      <TeamSpeakCheckboxes servers={teamspeakServers} selected={user.teamspeakIds} />
       <div className="mt-4 flex flex-wrap gap-2">
         <button className="gp-btn gp-btn-primary">Save</button>
         <button type="button" onClick={removeUser} className="gp-btn gp-btn-danger">
@@ -2929,7 +2930,6 @@ function userPayload(form: HTMLFormElement) {
     role: formData.get("role"),
     sftpUsername: formData.get("sftpUsername") || undefined,
     serverIds: formData.getAll("serverIds"),
-    teamspeakIds: formData.getAll("teamspeakIds"),
     createSftpUser: formData.get("createSftpUser") === "on",
     sftpPassword: formData.get("sftpPassword") || undefined,
   };

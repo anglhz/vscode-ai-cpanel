@@ -14,7 +14,6 @@ const updateSchema = z.object({
   apiKey: z.string().optional().or(z.literal("")),
   queryUsername: z.string().optional().or(z.literal("")),
   queryPassword: z.string().optional().or(z.literal("")),
-  assignedUserIds: z.array(z.string()).default([]),
 });
 
 const settingsSchema = z.object({
@@ -34,7 +33,6 @@ function serializeTeamSpeak(server: {
   apiKey: string;
   queryUsername: string;
   queryPassword: string;
-  assignedUsers?: { userId: string }[];
 }) {
   return {
     id: server.id,
@@ -46,7 +44,6 @@ function serializeTeamSpeak(server: {
     hasApiKey: Boolean(server.apiKey),
     hasQueryPassword: Boolean(server.queryPassword),
     queryUsername: server.queryUsername,
-    assignedUserIds: server.assignedUsers?.map((access) => access.userId) ?? [],
   };
 }
 
@@ -79,10 +76,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   const user = await requireUser();
   const { id } = await context.params;
   const body = await request.json();
-  const server = await prisma.teamSpeakServer.findUnique({
-    where: { id },
-    include: { assignedUsers: true },
-  });
+  const server = await prisma.teamSpeakServer.findUnique({ where: { id } });
 
   if (!server) {
     return NextResponse.json({ error: "TeamSpeak server not found." }, { status: 404 });
@@ -95,25 +89,18 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       return NextResponse.json({ error: "Invalid TeamSpeak payload." }, { status: 400 });
     }
 
-    const updated = await prisma.$transaction(async (tx) => {
-      await tx.userTeamSpeakAccess.deleteMany({ where: { teamspeakId: id } });
-      return tx.teamSpeakServer.update({
-        where: { id },
-        data: {
-          name: parsed.data.name,
-          description: parsed.data.description,
-          host: parsed.data.host,
-          queryPort: parsed.data.queryPort,
-          voicePort: parsed.data.voicePort,
-          ...(parsed.data.apiKey ? { apiKey: parsed.data.apiKey } : {}),
-          queryUsername: parsed.data.queryUsername ?? "",
-          ...(parsed.data.queryPassword ? { queryPassword: parsed.data.queryPassword } : {}),
-          assignedUsers: {
-            create: parsed.data.assignedUserIds.map((userId) => ({ userId })),
-          },
-        },
-        include: { assignedUsers: true },
-      });
+    const updated = await prisma.teamSpeakServer.update({
+      where: { id },
+      data: {
+        name: parsed.data.name,
+        description: parsed.data.description,
+        host: parsed.data.host,
+        queryPort: parsed.data.queryPort,
+        voicePort: parsed.data.voicePort,
+        ...(parsed.data.apiKey ? { apiKey: parsed.data.apiKey } : {}),
+        queryUsername: parsed.data.queryUsername ?? "",
+        ...(parsed.data.queryPassword ? { queryPassword: parsed.data.queryPassword } : {}),
+      },
     });
 
     return NextResponse.json({ server: serializeTeamSpeak(updated) });
