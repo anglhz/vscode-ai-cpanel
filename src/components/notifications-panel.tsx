@@ -168,12 +168,14 @@ export function NotificationsPanel({
   }, []);
 
   useEffect(() => {
-    void load();
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(timer);
   }, [load]);
 
   useEffect(() => {
     if (isAdmin && tab === "admin") {
-      void loadAdmin();
+      const timer = window.setTimeout(() => void loadAdmin(), 0);
+      return () => window.clearTimeout(timer);
     }
   }, [isAdmin, loadAdmin, tab]);
 

@@ -448,7 +448,7 @@ export function DashboardShell({ currentUser }: { currentUser: SessionUser }) {
           ) : view === "nodes" && isAdmin ? (
             <NodesPanel nodes={nodes} reload={loadData} setMessage={setMessage} />
           ) : view === "users" && isAdmin ? (
-            <UsersPanel users={users} servers={servers} teamspeakServers={teamspeakServers} reload={loadData} setMessage={setMessage} />
+            <UsersPanel users={users} servers={servers} reload={loadData} setMessage={setMessage} />
           ) : (
             <ServersPanel
               isAdmin={isAdmin}
@@ -791,10 +791,9 @@ function Greeting({ name }: { name: string }) {
 }
 
 function LiveClock() {
-  const [now, setNow] = useState<Date | null>(null);
+  const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
-    setNow(new Date());
     const interval = window.setInterval(() => setNow(new Date()), 30_000);
     return () => window.clearInterval(interval);
   }, []);
@@ -802,7 +801,7 @@ function LiveClock() {
   return (
     <span className="gp-pill gp-pill-neutral">
       <Clock className="h-3.5 w-3.5" />
-      {now ? now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "--:--"}
+      {now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
     </span>
   );
 }
@@ -2021,6 +2020,8 @@ function ServerForm({
   );
 }
 
+// Legacy implementation retained temporarily while stored TeamSpeak connections migrate to the focused key panel.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 function TeamSpeakPanel({
   isAdmin,
   servers,
@@ -2662,22 +2663,20 @@ function NodeEditor({
 function UsersPanel({
   users,
   servers,
-  teamspeakServers,
   reload,
   setMessage,
 }: {
   users: UserDto[];
   servers: GameServerDto[];
-  teamspeakServers: TeamSpeakServerDto[];
   reload: () => Promise<void>;
   setMessage: (message: string) => void;
 }) {
   return (
     <div className="space-y-6">
-      <UserForm servers={servers} teamspeakServers={teamspeakServers} reload={reload} setMessage={setMessage} />
+      <UserForm servers={servers} reload={reload} setMessage={setMessage} />
       <div className="grid gap-4 xl:grid-cols-2">
         {users.map((user) => (
-          <UserEditor key={user.id} user={user} servers={servers} teamspeakServers={teamspeakServers} reload={reload} setMessage={setMessage} />
+          <UserEditor key={user.id} user={user} servers={servers} reload={reload} setMessage={setMessage} />
         ))}
       </div>
     </div>
@@ -2686,12 +2685,10 @@ function UsersPanel({
 
 function UserForm({
   servers,
-  teamspeakServers,
   reload,
   setMessage,
 }: {
   servers: GameServerDto[];
-  teamspeakServers: TeamSpeakServerDto[];
   reload: () => Promise<void>;
   setMessage: (message: string) => void;
 }) {
@@ -2791,13 +2788,11 @@ function UserForm({
 function UserEditor({
   user,
   servers,
-  teamspeakServers,
   reload,
   setMessage,
 }: {
   user: UserDto;
   servers: GameServerDto[];
-  teamspeakServers: TeamSpeakServerDto[];
   reload: () => Promise<void>;
   setMessage: (message: string) => void;
 }) {
@@ -2877,34 +2872,6 @@ function ServerCheckboxes({ servers, selected }: { servers: GameServerDto[]; sel
               ))}
             </div>
           </details>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function TeamSpeakCheckboxes({ servers, selected }: { servers: TeamSpeakServerDto[]; selected: string[] }) {
-  if (servers.length === 0) {
-    return null;
-  }
-
-  return (
-    <div className="gp-inset mt-4 overflow-hidden">
-      <div className="border-b border-white/[0.07] px-3 py-2.5">
-        <p className="gp-eyebrow">TeamSpeak access</p>
-        <p className="mt-1 text-xs text-gp-dim">Assign the TeamSpeak servers this user may manage.</p>
-      </div>
-      <div className="grid gap-2 p-3 sm:grid-cols-2 xl:grid-cols-3">
-        {servers.map((server) => (
-          <label key={server.id} className="gp-check">
-            <input
-              type="checkbox"
-              name="teamspeakIds"
-              value={server.id}
-              defaultChecked={selected.includes(server.id)}
-            />
-            <span className="truncate">{server.name}</span>
-          </label>
         ))}
       </div>
     </div>
