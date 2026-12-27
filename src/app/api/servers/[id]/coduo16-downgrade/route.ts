@@ -15,7 +15,7 @@ export async function POST(_: Request, context: { params: Promise<{ id: string }
   const { id } = await context.params;
 
   if (!canDowngradeCodUo16(user.role)) {
-    return NextResponse.json({ error: "Only admins and startup users can disable UOx 1.6." }, { status: 403 });
+    return NextResponse.json({ error: "Only admins and startup users can disable UOx RC7." }, { status: 403 });
   }
 
   if (!(await canAccessServer(user, id))) {
@@ -32,7 +32,7 @@ export async function POST(_: Request, context: { params: Promise<{ id: string }
   }
 
   if (!isLocalNode(server.node)) {
-    return NextResponse.json({ error: "UOx 1.6 currently supports local servers only." }, { status: 400 });
+    return NextResponse.json({ error: "UOx RC7 currently supports local servers only." }, { status: 400 });
   }
 
   try {

@@ -627,7 +627,7 @@ export async function upgradeCodUoServerTo16(serviceName: string, fallbackExecSt
   const serviceMatch = serviceName.match(/^coduo-(\d+)\.service$/);
 
   if (!serviceMatch) {
-    throw new Error("UOx 1.6 upgrade is only available for coduo services.");
+    throw new Error("UOx RC7 upgrade is only available for coduo services.");
   }
 
   const port = Number(serviceMatch[1]);
@@ -640,24 +640,78 @@ export async function upgradeCodUoServerTo16(serviceName: string, fallbackExecSt
   assertSafePathSegment(ownerFolder, "owner folder");
 
   if (game !== "coduo") {
-    throw new Error("UOx 1.6 upgrade is only available for coduo server folders.");
+    throw new Error("UOx RC7 upgrade is only available for coduo server folders.");
   }
 
   const binaryPath = getGameExecutablePath(effectiveExecStart);
   const execStart = buildCodUo16ExecStart(effectiveExecStart, binaryPath);
-  const librarySource = `${getCallOfDutyUo16TemplateRoot()}/coduoplus_sv.so`;
+  const templateRoot = getCallOfDutyUo16TemplateRoot();
+  const templateUoDirectory = `${templateRoot}/uo`;
+  const librarySource = `${templateRoot}/coduoplus_sv.so`;
   const libraryPath = `${serverDirectory}/coduoplus_sv.so`;
+  const competitiveConfigSource = `${templateRoot}/competitive.cfg`;
+  const competitiveConfigPath = `${serverDirectory}/competitive.cfg`;
+  const serverUoDirectory = `${serverDirectory}/uo`;
+  const editableConfigs = ["cup.cfg", "dm.cfg", "soloq.cfg"];
 
   if (process.env.SYSTEMD_SERVER_PROVISIONING_ENABLED !== "true") {
     return { skipped: true, serverDirectory, libraryPath, execStart };
   }
 
-  if (!(await pathExists(libraryPath))) {
-    if (!(await pathExists(librarySource))) {
-      throw new Error(`UOx library is missing at ${librarySource}.`);
+  for (const requiredPath of [
+    librarySource,
+    competitiveConfigSource,
+    `${templateUoDirectory}/z_uopam_nolib_2_7_3_uox11.pk3`,
+    `${templateUoDirectory}/zz_uox_hitboxes.pk3`,
+    ...editableConfigs.map((configName) => `${templateUoDirectory}/${configName}`),
+  ]) {
+    if (!(await pathExists(requiredPath))) {
+      throw new Error(`UOx RC7 template file is missing at ${requiredPath}.`);
     }
+  }
 
+  if (!(await pathExists(`${serverUoDirectory}/uomappack00.pk3`))) {
+    throw new Error(`UOx RC7 requires ${serverUoDirectory}/uomappack00.pk3 from the original UO installation.`);
+  }
+
+  const existingUoEntries = await readdir(serverUoDirectory);
+  const conflictingPaks = existingUoEntries.filter(
+    (entry) =>
+      (/^z_uopam.*\.pk3$/i.test(entry) && entry !== "z_uopam_nolib_2_7_3_uox11.pk3") ||
+      /^zzz_unitedbase.*\.pk3$/i.test(entry),
+  );
+
+  if (conflictingPaks.length > 0) {
+    throw new Error(`Remove conflicting UO files from this server before upgrading: ${conflictingPaks.join(", ")}.`);
+  }
+
+  if (!(await pathExists(libraryPath))) {
     await sudoSymlinkFile(librarySource, libraryPath);
+  }
+
+  await sudoCopyFileIfExists(competitiveConfigSource, competitiveConfigPath);
+  await sudoSymlinkContents(templateUoDirectory, serverUoDirectory, editableConfigs);
+
+  const copiedConfigPaths = [competitiveConfigPath];
+
+  for (const configName of editableConfigs) {
+    const configPath = `${serverUoDirectory}/${configName}`;
+
+    await sudoCopyFileIfExists(`${templateUoDirectory}/${configName}`, configPath);
+    copiedConfigPaths.push(configPath);
+  }
+
+  for (const configPath of copiedConfigPaths) {
+    if (await pathExists(configPath)) {
+      await execFileAsync("sudo", [SUDO_CHOWN, `${ownerFolder}:${getGameServerGroup()}`, configPath], {
+        timeout: 10_000,
+        windowsHide: true,
+      });
+      await execFileAsync("sudo", [SUDO_CHMOD, "664", configPath], {
+        timeout: 10_000,
+        windowsHide: true,
+      });
+    }
   }
 
   await applySystemdServiceOverride({
