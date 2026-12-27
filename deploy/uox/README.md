@@ -1,6 +1,6 @@
-# UOx RC7 per-server toggle
+# UOx per-server toggle
 
-The panel expects the extracted RC7 server bundle at:
+The panel expects the extracted UOx server bundle at:
 
 ```text
 /opt/game-servers/game_root/coduo1.6/
@@ -20,7 +20,7 @@ The path can be changed with `CALL_OF_DUTY_UO16_TEMPLATE_ROOT`.
 
 ## Install the library
 
-Upload `UOx-RC7-SERVER.zip` to `/tmp` on the panel host, then run:
+Upload the UOx server archive to `/tmp` on the panel host. The following example uses `UOx-RC7-SERVER.zip`:
 
 ```bash
 sudo mkdir -p /opt/game-servers/game_root/coduo1.6
@@ -89,15 +89,15 @@ sudo visudo -cf /etc/sudoers.d/intuitive-gamepanel
 After clicking **Upgrade to UOx v1.6**, restart only that server and check its journal:
 
 ```bash
-sudo journalctl -u coduo-PORT.service -n 100 --no-pager | grep -F "UOx RC7 server library loaded, number 107"
+sudo journalctl -u coduo-PORT.service -n 100 --no-pager | grep -E "UOx RC[0-9]+ server library loaded, number [0-9]+"
 ```
 
 Success is reported as:
 
 ```text
-[coduoplus] UOx RC7 server library loaded, number 107
+[coduoplus] UOx RC8 server library loaded, number 108
 ```
 
 The upgrade refuses to continue when `uomappack00.pk3` is absent or conflicting `z_uopam*.pk3`/`zzz_unitedbase*.pk3` files remain in that server's `uo` folder. It reports the conflicting filenames and does not delete them automatically.
 
-The copied RC7 configs still contain `CHANGE_ME_JOIN` and `CHANGE_ME_RCON`. Replace those values before selecting one of the configs in the server's `+exec` startup argument.
+The copied UOx configs still contain `CHANGE_ME_JOIN` and `CHANGE_ME_RCON`. Replace those values before selecting one of the configs in the server's `+exec` startup argument.

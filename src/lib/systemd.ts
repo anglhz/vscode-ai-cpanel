@@ -767,7 +767,7 @@ export async function upgradeCodUoServerTo16(serviceName: string, fallbackExecSt
   const serviceMatch = serviceName.match(/^coduo-(\d+)\.service$/);
 
   if (!serviceMatch) {
-    throw new Error("UOx RC7 upgrade is only available for coduo services.");
+    throw new Error("UOx upgrade is only available for coduo services.");
   }
 
   const port = Number(serviceMatch[1]);
@@ -780,7 +780,7 @@ export async function upgradeCodUoServerTo16(serviceName: string, fallbackExecSt
   assertSafePathSegment(ownerFolder, "owner folder");
 
   if (game !== "coduo") {
-    throw new Error("UOx RC7 upgrade is only available for coduo server folders.");
+    throw new Error("UOx upgrade is only available for coduo server folders.");
   }
 
   const binaryPath = getGameExecutablePath(effectiveExecStart);
@@ -814,12 +814,12 @@ export async function upgradeCodUoServerTo16(serviceName: string, fallbackExecSt
     ...editableConfigs.map((configName) => `${templateUoDirectory}/${configName}`),
   ]) {
     if (!(await pathExists(requiredPath))) {
-      throw new Error(`UOx RC7 template file is missing at ${requiredPath}.`);
+      throw new Error(`UOx template file is missing at ${requiredPath}.`);
     }
   }
 
   if (!(await pathExists(`${serverUoDirectory}/uomappack00.pk3`))) {
-    throw new Error(`UOx RC7 requires ${serverUoDirectory}/uomappack00.pk3 from the original UO installation.`);
+    throw new Error(`UOx requires ${serverUoDirectory}/uomappack00.pk3 from the original UO installation.`);
   }
 
   const existingUoEntries = await readdir(serverUoDirectory);

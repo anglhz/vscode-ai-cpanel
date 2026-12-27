@@ -31,7 +31,7 @@ function getServerGameVersion(serviceName: string, execStart: string) {
   }
 
   if (serviceName.startsWith("coduo-")) {
-    return isCodUo16ExecStart(execStart) ? "1.51 + UOx RC7" : "1.51";
+    return isCodUo16ExecStart(execStart) ? "1.51 + UOx" : "1.51";
   }
 
   if (serviceName.startsWith("cod2-")) {
