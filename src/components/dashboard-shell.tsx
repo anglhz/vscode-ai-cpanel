@@ -1725,6 +1725,7 @@ function ServerConfigEditor({
           <label className="block">
             <span className="gp-eyebrow mb-2 block">ExecStart</span>
             <textarea
+              key={server.execStart}
               name="execStart"
               required
               rows={4}

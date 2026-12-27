@@ -5,9 +5,35 @@ export function isCodUo16ExecStart(execStart: string) {
 }
 
 export function buildCodUo16ExecStart(execStart: string, binaryPath: string) {
-  const preservedArguments = withoutCodUoHunkMegs(getExecStartArguments(execStart, binaryPath));
+  const existingArguments = getExecStartArguments(execStart, binaryPath);
+  const configMatches = [...existingArguments.matchAll(/(?:^|\s)\+exec\s+("[^"]*"|\S+)/gi)];
+  const configFile = configMatches.at(-1)?.[1] ?? "";
+  const hasMapRotate = /(?:^|\s)\+map_rotate(?:\s|$)/i.test(existingArguments);
+  const preservedArguments = withoutCodUoHunkMegs(existingArguments)
+    .replace(/(?:^|\s)\+set\s+sv_punkbuster\s+(?:"[^"]*"|\S+)/gi, " ")
+    .replace(/(?:^|\s)\+exec\s+(?:"[^"]*"|\S+)/gi, " ")
+    .replace(/(?:^|\s)\+map_rotate(?=\s|$)/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const parts = [
+    `/usr/bin/env ${CODUO16_PRELOAD} ${binaryPath}`,
+    "+set com_hunkMegs 256",
+    "+set sv_punkbuster 0",
+  ];
 
-  return `/usr/bin/env ${CODUO16_PRELOAD} ${binaryPath} +set com_hunkMegs 256${preservedArguments ? ` ${preservedArguments}` : ""}`;
+  if (preservedArguments) {
+    parts.push(preservedArguments);
+  }
+
+  if (configFile) {
+    parts.push(`+exec ${configFile}`);
+  }
+
+  if (hasMapRotate) {
+    parts.push("+map_rotate");
+  }
+
+  return parts.join(" ");
 }
 
 export function buildCodUo151ExecStart(execStart: string, binaryPath: string) {

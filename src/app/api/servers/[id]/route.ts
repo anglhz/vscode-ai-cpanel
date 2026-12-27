@@ -114,6 +114,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
           existingServer.execStart,
           existingServer.systemdServiceName,
           userParsed,
+          existingServer,
         );
 
     data = voiceServer

@@ -60,22 +60,45 @@ export function composeExecStartFromExisting(
   existingExecStart: string,
   systemdServiceName: string,
   settings: StartupSettings,
+  existingSettings: StartupSettings = {},
 ) {
-  return composeExecStartFromBase(getExistingExecStartBase(existingExecStart, systemdServiceName), settings);
+  return composeExecStartFromBase(
+    getExistingExecStartBase(existingExecStart, systemdServiceName, existingSettings),
+    settings,
+  );
 }
 
-function getExistingExecStartBase(existingExecStart: string, systemdServiceName: string) {
-  const mapRotateIndex = existingExecStart.indexOf(" +map_rotate");
+function getExistingExecStartBase(
+  existingExecStart: string,
+  systemdServiceName: string,
+  existingSettings: StartupSettings,
+) {
+  let base = existingExecStart.trim() || getExecStartBase(systemdServiceName);
+  const managedSetNames = ["fs_game", "sv_punkbuster", "rconpassword"];
 
-  if (mapRotateIndex >= 0) {
-    return existingExecStart.slice(0, mapRotateIndex + " +map_rotate".length);
+  for (const name of managedSetNames) {
+    base = base.replace(new RegExp(`(?:^|\\s)\\+set\\s+${name}\\s+(?:"[^"]*"|\\S+)`, "gi"), " ");
   }
 
-  return getExecStartBase(systemdServiceName);
+  base = base.replace(/(?:^|\s)\+exec\s+(?:"[^"]*"|\S+)/gi, " ");
+
+  const oldExtraParameters = existingSettings.extraParameters?.trim();
+
+  if (oldExtraParameters) {
+    base = base.replace(oldExtraParameters, " ");
+  }
+
+  return base.replace(/\s+/g, " ").trim();
 }
 
 function composeExecStartFromBase(base: string, settings: StartupSettings) {
-  const parts = [normalizeExecStartBase(base)];
+  const normalizedBase = normalizeExecStartBase(base);
+  const hasMapRotate = /(?:^|\s)\+map_rotate(?:\s|$)/i.test(normalizedBase);
+  const baseWithoutMapRotate = normalizedBase
+    .replace(/(?:^|\s)\+map_rotate(?=\s|$)/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const parts = [baseWithoutMapRotate];
   const fsGame = settings.fsGame?.trim();
   const configFile = settings.configFile?.trim();
   const rconPassword = settings.rconPassword?.trim();
@@ -97,6 +120,10 @@ function composeExecStartFromBase(base: string, settings: StartupSettings) {
 
   if (extraParameters) {
     parts.push(extraParameters);
+  }
+
+  if (hasMapRotate) {
+    parts.push("+map_rotate");
   }
 
   return parts.join(" ");
