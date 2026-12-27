@@ -1582,8 +1582,8 @@ function ServerConfigEditor({
   const serverGame = getServerGame(server);
   const canUpgradeCod16 = canEditFullStartup && !isVoiceServer && serverGame === "cod1";
   const canUpgradeCodUo16 = canEditFullStartup && !isVoiceServer && serverGame === "coduo";
-  const isCod16 = canUpgradeCod16 && server.gameVersion === "1.6";
-  const isCodUo16 = canUpgradeCodUo16 && server.gameVersion.includes("UOx RC7");
+  const isCod16 = !isVoiceServer && serverGame === "cod1" && server.gameVersion === "1.6";
+  const isCodUo16 = !isVoiceServer && serverGame === "coduo" && server.gameVersion.includes("UOx RC7");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1604,11 +1604,12 @@ function ServerConfigEditor({
       : {
           name: formData.get("name"),
           description: formData.get("description"),
-          fsGame: isVoiceServer ? "" : formData.get("fsGame"),
-          punkbuster: isVoiceServer ? false : formData.get("punkbuster") === "true",
-          configFile: isVoiceServer ? "" : formData.get("configFile"),
-          rconPassword: isVoiceServer ? "" : formData.get("rconPassword"),
-          extraParameters: isVoiceServer ? "" : formData.get("extraParameters"),
+          fsGame: isVoiceServer || isCod16 ? server.startupSettings.fsGame : formData.get("fsGame"),
+          punkbuster: isVoiceServer ? false : isCod16 ? server.startupSettings.punkbuster : formData.get("punkbuster") === "true",
+          configFile: isVoiceServer || isCod16 ? server.startupSettings.configFile : formData.get("configFile"),
+          rconPassword: isVoiceServer || isCod16 ? server.startupSettings.rconPassword : formData.get("rconPassword"),
+          extraParameters:
+            isVoiceServer || isCod16 ? server.startupSettings.extraParameters : formData.get("extraParameters"),
         };
 
     const response = await fetch(`/api/servers/${server.id}`, {
@@ -1709,7 +1710,7 @@ function ServerConfigEditor({
       <div className="border-b border-white/[0.08] bg-white/[0.03] px-4 py-3">
         <p className="gp-title">Startup configuration</p>
       </div>
-      <form onSubmit={submit} className="space-y-3 p-4">
+      <form key={server.execStart} onSubmit={submit} className="space-y-3 p-4">
         <Input name="name" defaultValue={server.name} placeholder="Server name" />
         <Input name="description" defaultValue={server.description} placeholder="Description" />
         {isAdmin ? (
@@ -1734,6 +1735,10 @@ function ServerConfigEditor({
               placeholder="/opt/game-servers/server-1/server_binary +set net_port 28960"
             />
           </label>
+        ) : !canEditFullStartup && isCod16 ? (
+          <p className="gp-inset px-3 py-2 text-sm text-gp-dim">
+            CoD1 1.6 startup is managed by its version wrapper. Edit its server configuration files through SFTP.
+          </p>
         ) : !canEditFullStartup && !isVoiceServer ? (
           <>
             <label className="block">
@@ -1749,12 +1754,14 @@ function ServerConfigEditor({
               <span className="gp-eyebrow mb-2 block">+set sv_punkbuster</span>
               <select
                 name="punkbuster"
-                defaultValue={server.startupSettings.punkbuster ? "true" : "false"}
+                defaultValue={isCodUo16 ? "false" : server.startupSettings.punkbuster ? "true" : "false"}
+                disabled={isCodUo16}
                 className="gp-select"
               >
                 <option value="false">Disabled</option>
                 <option value="true">Enabled</option>
               </select>
+              {isCodUo16 ? <span className="mt-1 block text-xs text-gp-dim">UOx requires PunkBuster disabled.</span> : null}
             </label>
             <label className="block">
               <span className="gp-eyebrow mb-2 block">+exec</span>

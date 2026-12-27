@@ -6,7 +6,13 @@ import { prisma } from "@/lib/prisma";
 import { canAccessServer } from "@/lib/rbac";
 import { serializeServerWithEffectiveExecStart } from "@/lib/serializers";
 import { composeExecStartFromExisting } from "@/lib/exec-start";
-import { applySystemdExecStart, deleteProvisionedServerDirectory } from "@/lib/systemd";
+import { isCod1Version16ExecStart } from "@/lib/cod1-version";
+import { isCodUo16ExecStart } from "@/lib/coduo-version";
+import {
+  applySystemdExecStart,
+  deleteProvisionedServerDirectory,
+  getEffectiveSystemdExecStart,
+} from "@/lib/systemd";
 
 const execStartSchema = z.string().min(1).max(1000).refine((value) => !/[\r\n]/.test(value), {
   message: "ExecStart must be a single line.",
@@ -81,6 +87,10 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   let targetServiceName = existingServer.systemdServiceName;
   let targetExecStart = existingServer.execStart;
   const voiceServer = isVoiceServer(existingServer.systemdServiceName);
+  const effectiveExecStart = voiceServer
+    ? existingServer.execStart
+    : await getEffectiveSystemdExecStart(existingServer.systemdServiceName, existingServer.execStart);
+  let shouldApplyExecStart = !voiceServer;
 
   if (user.role === "ADMIN") {
     const adminParsed = serverSchema.parse(body);
@@ -108,16 +118,21 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         };
   } else {
     const userParsed = userServerSchema.parse(body);
-    targetExecStart = voiceServer
-      ? existingServer.execStart
-      : composeExecStartFromExisting(
-          existingServer.execStart,
-          existingServer.systemdServiceName,
-          userParsed,
-          existingServer,
-        );
+    const cod1Version16 = !voiceServer && isCod1Version16ExecStart(effectiveExecStart);
+    const codUoVersion16 = !voiceServer && isCodUo16ExecStart(effectiveExecStart);
+    const startupSettings = codUoVersion16 ? { ...userParsed, punkbuster: false } : userParsed;
 
-    data = voiceServer
+    shouldApplyExecStart = !voiceServer && !cod1Version16;
+    targetExecStart = shouldApplyExecStart
+      ? composeExecStartFromExisting(
+          effectiveExecStart,
+          existingServer.systemdServiceName,
+          startupSettings,
+          existingServer,
+        )
+      : existingServer.execStart;
+
+    data = voiceServer || cod1Version16
       ? {
           name: userParsed.name,
           description: userParsed.description,
@@ -126,7 +141,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
           name: userParsed.name,
           description: userParsed.description,
           fsGame: userParsed.fsGame,
-          punkbuster: userParsed.punkbuster,
+          punkbuster: startupSettings.punkbuster,
           configFile: userParsed.configFile,
           rconPassword: userParsed.rconPassword,
           extraParameters: userParsed.extraParameters,
@@ -134,7 +149,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         };
   }
 
-  if (!voiceServer) {
+  if (shouldApplyExecStart) {
     await applySystemdExecStart(targetServiceName, targetExecStart);
   }
 

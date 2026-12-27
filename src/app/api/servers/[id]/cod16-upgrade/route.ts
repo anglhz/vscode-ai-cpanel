@@ -49,6 +49,11 @@ export async function POST(_: Request, context: { params: Promise<{ id: string }
       skipped: upgraded.skipped,
     });
   } catch (error) {
+    console.error("[cod16-upgrade] Failed to enable CoD1 1.6", {
+      serverId: id,
+      serviceName: server.systemdServiceName,
+      error: error instanceof Error ? error.message : String(error),
+    });
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Could not upgrade CoD1 server to 1.6." },
       { status: 500 },

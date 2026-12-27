@@ -89,7 +89,7 @@ sudo visudo -cf /etc/sudoers.d/intuitive-gamepanel
 After clicking **Upgrade to UOx v1.6**, restart only that server and check its journal:
 
 ```bash
-sudo journalctl -u coduo-PORT.service -n 100 --no-pager | grep -F "UOx RC6 server library loaded"
+sudo journalctl -u coduo-PORT.service -n 100 --no-pager | grep -F "UOx RC7 server library loaded, number 107"
 ```
 
 Success is reported as:

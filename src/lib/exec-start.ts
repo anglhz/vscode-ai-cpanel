@@ -134,7 +134,12 @@ function normalizeExecStartBase(base: string) {
     return base;
   }
 
-  const binaryPath = base.trim().split(/\s+/, 1)[0];
+  const gameServersRoot = process.env.GAME_SERVERS_ROOT || "/opt/game-servers";
+  const binaryPath =
+    base
+      .trim()
+      .split(/\s+/)
+      .find((part) => part.startsWith(`${gameServersRoot}/`)) ?? base.trim().split(/\s+/, 1)[0];
   const workingDirectory = binaryPath.slice(0, binaryPath.lastIndexOf("/"));
   const additions: string[] = [];
 
@@ -150,7 +155,9 @@ function normalizeExecStartBase(base: string) {
     return base;
   }
 
-  return `${binaryPath} ${additions.join(" ")} ${base.slice(binaryPath.length).trim()}`.trim();
+  const binaryEnd = base.indexOf(binaryPath) + binaryPath.length;
+
+  return `${base.slice(0, binaryEnd)} ${additions.join(" ")} ${base.slice(binaryEnd).trim()}`.trim();
 }
 
 function escapeQuotedValue(value: string) {

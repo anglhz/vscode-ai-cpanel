@@ -1,4 +1,5 @@
 import { getExecStartBase, getExecStartExtra } from "@/lib/exec-start";
+import { isCod1Version16ExecStart } from "@/lib/cod1-version";
 import { isCodUo16ExecStart } from "@/lib/coduo-version";
 import { getEffectiveSystemdExecStart } from "@/lib/systemd";
 
@@ -26,7 +27,7 @@ type ServerWithAccess = {
 
 function getServerGameVersion(serviceName: string, execStart: string) {
   if (serviceName.startsWith("cod1-")) {
-    return /\/cod16\/start\.sh(?:\s|$)/.test(execStart) ? "1.6" : "1.5";
+    return isCod1Version16ExecStart(execStart) ? "1.6" : "1.5";
   }
 
   if (serviceName.startsWith("coduo-")) {

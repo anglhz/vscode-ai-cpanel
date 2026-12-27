@@ -2,7 +2,8 @@ import { execFile } from "node:child_process";
 import { lstat, readdir, readFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { promisify } from "node:util";
-import { buildCodUo151ExecStart, buildCodUo16ExecStart } from "@/lib/coduo-version";
+import { isCod1Version16ExecStart } from "@/lib/cod1-version";
+import { buildCodUo151ExecStart, buildCodUo16ExecStart, isCodUo16ExecStart } from "@/lib/coduo-version";
 import { GAME_PROFILES, isGameKey, type GameKey } from "@/lib/game-profiles";
 
 const execFileAsync = promisify(execFile);
@@ -19,6 +20,14 @@ const SUDO_RM = "/usr/bin/rm";
 const SUDO_SYSTEMCTL = "/usr/bin/systemctl";
 const SUDO_TEE = "/usr/bin/tee";
 const SUDO_GROUPADD = "/usr/sbin/groupadd";
+const ORIGINAL_EXECSTART_PREFIX = "# IntuitiveGamepanelOriginalExecStart=";
+const COD1_VERSION16_ENVIRONMENT = {
+  COD1RELOADED_MIN_BUILD_AUTO: "1",
+  COD1RELOADED_ALLOW_UNVERSIONED: "0",
+  COD1RELOADED_PERBONE_HIT: "1",
+  COD1RELOADED_PERBONE_DEBUG: "0",
+  COD1RELOADED_LEAN_HITBOX: "0",
+};
 
 export type ServerAction = (typeof ALLOWED_ACTIONS)[number];
 
@@ -376,6 +385,92 @@ async function sudoWriteFile(filePath: string, content: string) {
   });
 }
 
+type SystemdOverrideState = {
+  user?: string;
+  group?: string;
+  environment: Record<string, string>;
+  execStart?: string;
+  originalExecStart?: string;
+};
+
+async function readSystemdOverrideState(serviceName: string): Promise<SystemdOverrideState> {
+  assertSafeServiceName(serviceName);
+  const overridePath = `${getSystemdUnitDir()}/${serviceName}.d/override.conf`;
+  const state: SystemdOverrideState = { environment: {} };
+
+  try {
+    const content = await readFile(overridePath, "utf8");
+
+    for (const rawLine of content.split(/\r?\n/)) {
+      const line = rawLine.trim();
+
+      if (line.startsWith("User=")) {
+        state.user = line.slice("User=".length).trim() || undefined;
+      } else if (line.startsWith("Group=")) {
+        state.group = line.slice("Group=".length).trim() || undefined;
+      } else if (line.startsWith("Environment=")) {
+        const assignment = line.slice("Environment=".length);
+        const equalsIndex = assignment.indexOf("=");
+
+        if (equalsIndex > 0) {
+          const key = assignment.slice(0, equalsIndex);
+          const value = assignment.slice(equalsIndex + 1);
+
+          if (key !== "HOME" && /^[A-Z_][A-Z0-9_]*$/.test(key)) {
+            state.environment[key] = value;
+          }
+        }
+      } else if (line.startsWith("ExecStart=") && line !== "ExecStart=") {
+        state.execStart = line.slice("ExecStart=".length).trim() || undefined;
+      } else if (line.startsWith(ORIGINAL_EXECSTART_PREFIX)) {
+        try {
+          const decoded = Buffer.from(line.slice(ORIGINAL_EXECSTART_PREFIX.length), "base64").toString("utf8");
+          assertSafeExecStart(decoded);
+          state.originalExecStart = decoded;
+        } catch {
+          state.originalExecStart = undefined;
+        }
+      }
+    }
+  } catch {
+    return state;
+  }
+
+  return state;
+}
+
+async function getBaseSystemdExecStart(serviceName: string, fallbackExecStart: string) {
+  assertSafeServiceName(serviceName);
+  const servicePath = `${getSystemdUnitDir()}/${serviceName}`;
+
+  try {
+    const content = await readFile(servicePath, "utf8");
+    const execStart = content
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith("ExecStart=") && line !== "ExecStart=")
+      .at(-1)
+      ?.slice("ExecStart=".length)
+      .trim();
+
+    return execStart || fallbackExecStart;
+  } catch {
+    return fallbackExecStart;
+  }
+}
+
+function originalExecStartForServer(originalExecStart: string | undefined, serverDirectory: string) {
+  if (!originalExecStart) {
+    return undefined;
+  }
+
+  try {
+    return getServerDirectoryFromExecStart(originalExecStart) === serverDirectory ? originalExecStart : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function applySystemdServiceOverride({
   serviceName,
   user,
@@ -383,6 +478,7 @@ async function applySystemdServiceOverride({
   workingDirectory,
   execStart,
   environment = {},
+  originalExecStart,
 }: {
   serviceName: string;
   user?: string;
@@ -390,6 +486,7 @@ async function applySystemdServiceOverride({
   workingDirectory: string;
   execStart: string;
   environment?: Record<string, string>;
+  originalExecStart?: string | null;
 }) {
   const unitDir = getSystemdUnitDir();
   const overrideDir = `${unitDir}/${serviceName}.d`;
@@ -398,7 +495,12 @@ async function applySystemdServiceOverride({
     .map(([key, value]) => `Environment=${key}=${value}`)
     .join("\n");
   const identityLines = `${user ? `User=${user}\n` : ""}${group ? `Group=${group}\n` : ""}`;
-  const content = `[Service]\n${identityLines}Environment=HOME=${workingDirectory}\n${environmentLines ? `${environmentLines}\n` : ""}WorkingDirectory=${workingDirectory}\nExecStart=\nExecStart=${execStart}\n`;
+  const inheritedOriginalExecStart =
+    originalExecStart === undefined ? (await readSystemdOverrideState(serviceName)).originalExecStart : originalExecStart;
+  const originalExecStartLine = inheritedOriginalExecStart
+    ? `${ORIGINAL_EXECSTART_PREFIX}${Buffer.from(inheritedOriginalExecStart, "utf8").toString("base64")}\n`
+    : "";
+  const content = `${originalExecStartLine}[Service]\n${identityLines}Environment=HOME=${workingDirectory}\n${environmentLines ? `${environmentLines}\n` : ""}WorkingDirectory=${workingDirectory}\nExecStart=\nExecStart=${execStart}\n`;
 
   await execFileAsync("sudo", [SUDO_MKDIR, "-p", overrideDir], {
     timeout: 10_000,
@@ -437,30 +539,33 @@ export async function applySystemdExecStart(serviceName: string, execStart: stri
   }
 
   const workingDirectory = getWorkingDirectoryFromExecStart(execStart);
-  await applySystemdServiceOverride({ serviceName, workingDirectory, execStart });
+  const currentState = await readSystemdOverrideState(serviceName);
+  const currentExecStart = currentState.execStart ?? execStart;
+  const leavesManagedVersion =
+    (isCod1Version16ExecStart(currentExecStart) && !isCod1Version16ExecStart(execStart)) ||
+    (isCodUo16ExecStart(currentExecStart) && !isCodUo16ExecStart(execStart));
+  const managedEnvironment = isCod1Version16ExecStart(execStart)
+    ? { ...currentState.environment, ...COD1_VERSION16_ENVIRONMENT }
+    : currentState.environment;
+
+  await applySystemdServiceOverride({
+    serviceName,
+    user: currentState.user,
+    group: currentState.group,
+    workingDirectory,
+    execStart,
+    environment: leavesManagedVersion ? {} : managedEnvironment,
+    originalExecStart: leavesManagedVersion ? null : undefined,
+  });
 
   return { skipped: false };
 }
 
 export async function getEffectiveSystemdExecStart(serviceName: string, fallbackExecStart: string) {
   assertSafeServiceName(serviceName);
+  const state = await readSystemdOverrideState(serviceName);
 
-  const overridePath = `${getSystemdUnitDir()}/${serviceName}.d/override.conf`;
-
-  try {
-    const content = await readFile(overridePath, "utf8");
-    const execStart = content
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter((line) => line.startsWith("ExecStart=") && line !== "ExecStart=")
-      .at(-1)
-      ?.slice("ExecStart=".length)
-      .trim();
-
-    return execStart || fallbackExecStart;
-  } catch {
-    return fallbackExecStart;
-  }
+  return state.execStart || fallbackExecStart;
 }
 
 export async function deleteProvisionedServerDirectory(serviceName: string, fallbackExecStart: string) {
@@ -505,9 +610,28 @@ export async function upgradeCod1ServerTo16(serviceName: string, fallbackExecSta
   const runtimeDirectory = `${serverDirectory}/cod16`;
   const owner = `${ownerFolder}:${getGameServerGroup()}`;
   const execStart = `${runtimeDirectory}/start.sh`;
+  const overrideState = await readSystemdOverrideState(serviceName);
+  const baseExecStart = await getBaseSystemdExecStart(serviceName, fallbackExecStart);
+  const originalExecStart =
+    originalExecStartForServer(overrideState.originalExecStart, serverDirectory) ??
+    (isCod1Version16ExecStart(effectiveExecStart)
+      ? originalExecStartForServer(baseExecStart, serverDirectory)
+      : effectiveExecStart);
 
   if (process.env.SYSTEMD_SERVER_PROVISIONING_ENABLED !== "true") {
     return { skipped: true, runtimeDirectory, execStart };
+  }
+
+  for (const requiredPath of [
+    `${templateRoot}/start.sh`,
+    `${templateRoot}/cod_lnxded`,
+    `${templateRoot}/cod1plus.so`,
+    `${templateRoot}/main`,
+    `${templateRoot}/__rPAMv115b5`,
+  ]) {
+    if (!(await pathExists(requiredPath))) {
+      throw new Error(`CoD1 1.6 template file is missing at ${requiredPath}.`);
+    }
   }
 
   for (const directory of [runtimeDirectory, `${runtimeDirectory}/main`, `${runtimeDirectory}/__rPAMv115b5`]) {
@@ -574,7 +698,9 @@ export async function upgradeCod1ServerTo16(serviceName: string, fallbackExecSta
       FS_GAME: "__rPAMv115b5",
       GAMETYPE: "sd",
       START_MAP: "mp_harbor",
+      ...COD1_VERSION16_ENVIRONMENT,
     },
+    originalExecStart,
   });
 
   return { skipped: false, runtimeDirectory, execStart };
@@ -602,9 +728,21 @@ export async function downgradeCod1ServerTo15(serviceName: string, fallbackExecS
     throw new Error("CoD1 1.5 downgrade is only available for cod1 server folders.");
   }
 
-  const maxClients = Number(effectiveExecStart.match(/\+set\s+sv_maxclients\s+(\d+)/)?.[1] ?? 16);
-  const binaryPath = `${serverDirectory}/cod_lnxded`;
-  const execStart = `${binaryPath} +set fs_homepath ${serverDirectory} +set fs_basepath ${serverDirectory} +set dedicated 2 +set net_port ${port} +set sv_maxclients ${maxClients} +exec server_config.cfg +map_rotate`;
+  const overrideState = await readSystemdOverrideState(serviceName);
+  const baseExecStart = await getBaseSystemdExecStart(serviceName, fallbackExecStart);
+  const storedOriginalExecStart = originalExecStartForServer(overrideState.originalExecStart, serverDirectory);
+  const baseOriginalExecStart = originalExecStartForServer(baseExecStart, serverDirectory);
+  const maxClients = Number(
+    (storedOriginalExecStart ?? baseOriginalExecStart ?? fallbackExecStart).match(
+      /\+set\s+sv_maxclients\s+(\d+)/,
+    )?.[1] ?? 16,
+  );
+  const fallbackVanillaExecStart = `${serverDirectory}/cod_lnxded +set fs_homepath ${serverDirectory} +set fs_basepath ${serverDirectory} +set dedicated 2 +set net_port ${port} +set sv_maxclients ${maxClients} +exec server_config.cfg +map_rotate`;
+  const execStart =
+    storedOriginalExecStart ??
+    (baseOriginalExecStart && !isCod1Version16ExecStart(baseOriginalExecStart)
+      ? baseOriginalExecStart
+      : fallbackVanillaExecStart);
 
   if (process.env.SYSTEMD_SERVER_PROVISIONING_ENABLED !== "true") {
     return { skipped: true, serverDirectory, execStart };
@@ -616,6 +754,8 @@ export async function downgradeCod1ServerTo15(serviceName: string, fallbackExecS
     group: getGameServerGroup(),
     workingDirectory: serverDirectory,
     execStart,
+    environment: {},
+    originalExecStart: null,
   });
 
   return { skipped: false, serverDirectory, execStart };
@@ -645,6 +785,12 @@ export async function upgradeCodUoServerTo16(serviceName: string, fallbackExecSt
 
   const binaryPath = getGameExecutablePath(effectiveExecStart);
   const execStart = buildCodUo16ExecStart(effectiveExecStart, binaryPath);
+  const overrideState = await readSystemdOverrideState(serviceName);
+  const originalExecStart =
+    originalExecStartForServer(overrideState.originalExecStart, serverDirectory) ??
+    (isCodUo16ExecStart(effectiveExecStart)
+      ? buildCodUo151ExecStart(effectiveExecStart, binaryPath)
+      : effectiveExecStart);
   const templateRoot = getCallOfDutyUo16TemplateRoot();
   const templateUoDirectory = `${templateRoot}/uo`;
   const librarySource = `${templateRoot}/coduoplus_sv.so`;
@@ -663,6 +809,8 @@ export async function upgradeCodUoServerTo16(serviceName: string, fallbackExecSt
     competitiveConfigSource,
     `${templateUoDirectory}/z_uopam_nolib_2_7_3_uox11.pk3`,
     `${templateUoDirectory}/zz_uox_hitboxes.pk3`,
+    `${templateUoDirectory}/german_town.pk3`,
+    `${templateUoDirectory}/z_xp_hanoi.pk3`,
     ...editableConfigs.map((configName) => `${templateUoDirectory}/${configName}`),
   ]) {
     if (!(await pathExists(requiredPath))) {
@@ -720,6 +868,7 @@ export async function upgradeCodUoServerTo16(serviceName: string, fallbackExecSt
     group: getGameServerGroup(),
     workingDirectory: serverDirectory,
     execStart,
+    originalExecStart,
   });
 
   return { skipped: false, serverDirectory, libraryPath, execStart };
@@ -746,8 +895,10 @@ export async function downgradeCodUoServerTo151(serviceName: string, fallbackExe
     throw new Error("CoD: UO 1.51 downgrade is only available for coduo server folders.");
   }
 
+  const overrideState = await readSystemdOverrideState(serviceName);
+  const storedOriginalExecStart = originalExecStartForServer(overrideState.originalExecStart, serverDirectory);
   const binaryPath = getGameExecutablePath(effectiveExecStart);
-  const execStart = buildCodUo151ExecStart(effectiveExecStart, binaryPath);
+  const execStart = storedOriginalExecStart ?? buildCodUo151ExecStart(effectiveExecStart, binaryPath);
 
   if (process.env.SYSTEMD_SERVER_PROVISIONING_ENABLED !== "true") {
     return { skipped: true, serverDirectory, execStart };
@@ -759,6 +910,8 @@ export async function downgradeCodUoServerTo151(serviceName: string, fallbackExe
     group: getGameServerGroup(),
     workingDirectory: serverDirectory,
     execStart,
+    environment: {},
+    originalExecStart: null,
   });
 
   return { skipped: false, serverDirectory, execStart };

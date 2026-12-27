@@ -49,6 +49,11 @@ export async function POST(_: Request, context: { params: Promise<{ id: string }
       skipped: downgraded.skipped,
     });
   } catch (error) {
+    console.error("[cod16-downgrade] Failed to restore CoD1 1.5", {
+      serverId: id,
+      serviceName: server.systemdServiceName,
+      error: error instanceof Error ? error.message : String(error),
+    });
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Could not downgrade CoD1 server to 1.5." },
       { status: 500 },
