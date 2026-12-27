@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { lstat, readdir, readFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { promisify } from "node:util";
+import { buildCodUo151ExecStart, buildCodUo16ExecStart } from "@/lib/coduo-version";
 import { GAME_PROFILES, isGameKey, type GameKey } from "@/lib/game-profiles";
 
 const execFileAsync = promisify(execFile);
@@ -57,6 +58,10 @@ function getCallOfDuty16TemplateRoot() {
   return process.env.CALL_OF_DUTY16_TEMPLATE_ROOT || `${getGameServersRoot()}/game_root/cod1.6`;
 }
 
+function getCallOfDutyUo16TemplateRoot() {
+  return process.env.CALL_OF_DUTY_UO16_TEMPLATE_ROOT || `${getGameServersRoot()}/game_root/coduo1.6`;
+}
+
 function getGameServerGroup() {
   return process.env.GAME_SERVER_RUN_GROUP || "gamepanel-games";
 }
@@ -85,12 +90,22 @@ function assertSafePathSegment(value: string, label: string) {
   }
 }
 
-function getWorkingDirectoryFromExecStart(execStart: string) {
-  const binaryPath = execStart.trim().split(/\s+/, 1)[0];
+function getGameExecutablePath(execStart: string) {
+  const root = getGameServersRoot();
+  const binaryPath = execStart
+    .trim()
+    .split(/\s+/)
+    .find((part) => part.startsWith(`${root}/`));
 
-  if (!binaryPath.startsWith(`${getGameServersRoot()}/`) || binaryPath.includes("..")) {
+  if (!binaryPath || binaryPath.includes("..")) {
     throw new Error("ExecStart binary must be inside the game servers root.");
   }
+
+  return binaryPath;
+}
+
+function getWorkingDirectoryFromExecStart(execStart: string) {
+  const binaryPath = getGameExecutablePath(execStart);
 
   const lastSlash = binaryPath.lastIndexOf("/");
 
@@ -102,7 +117,7 @@ function getWorkingDirectoryFromExecStart(execStart: string) {
 }
 
 function getServerDirectoryFromExecStart(execStart: string) {
-  const binaryPath = execStart.trim().split(/\s+/, 1)[0];
+  const binaryPath = getGameExecutablePath(execStart);
   const root = getGameServersRoot();
 
   if (!binaryPath.startsWith(`${root}/`) || binaryPath.includes("..")) {
@@ -590,6 +605,95 @@ export async function downgradeCod1ServerTo15(serviceName: string, fallbackExecS
   const maxClients = Number(effectiveExecStart.match(/\+set\s+sv_maxclients\s+(\d+)/)?.[1] ?? 16);
   const binaryPath = `${serverDirectory}/cod_lnxded`;
   const execStart = `${binaryPath} +set fs_homepath ${serverDirectory} +set fs_basepath ${serverDirectory} +set dedicated 2 +set net_port ${port} +set sv_maxclients ${maxClients} +exec server_config.cfg +map_rotate`;
+
+  if (process.env.SYSTEMD_SERVER_PROVISIONING_ENABLED !== "true") {
+    return { skipped: true, serverDirectory, execStart };
+  }
+
+  await applySystemdServiceOverride({
+    serviceName,
+    user: ownerFolder,
+    group: getGameServerGroup(),
+    workingDirectory: serverDirectory,
+    execStart,
+  });
+
+  return { skipped: false, serverDirectory, execStart };
+}
+
+export async function upgradeCodUoServerTo16(serviceName: string, fallbackExecStart: string) {
+  assertSafeServiceName(serviceName);
+
+  const serviceMatch = serviceName.match(/^coduo-(\d+)\.service$/);
+
+  if (!serviceMatch) {
+    throw new Error("UOx 1.6 upgrade is only available for coduo services.");
+  }
+
+  const port = Number(serviceMatch[1]);
+  assertSafePort(port);
+
+  const effectiveExecStart = await getEffectiveSystemdExecStart(serviceName, fallbackExecStart);
+  const serverDirectory = getServerDirectoryFromExecStart(effectiveExecStart);
+  const [ownerFolder, game] = serverDirectory.slice(getGameServersRoot().length + 1).split("/");
+
+  assertSafePathSegment(ownerFolder, "owner folder");
+
+  if (game !== "coduo") {
+    throw new Error("UOx 1.6 upgrade is only available for coduo server folders.");
+  }
+
+  const binaryPath = getGameExecutablePath(effectiveExecStart);
+  const execStart = buildCodUo16ExecStart(effectiveExecStart, binaryPath);
+  const librarySource = `${getCallOfDutyUo16TemplateRoot()}/coduoplus_sv.so`;
+  const libraryPath = `${serverDirectory}/coduoplus_sv.so`;
+
+  if (process.env.SYSTEMD_SERVER_PROVISIONING_ENABLED !== "true") {
+    return { skipped: true, serverDirectory, libraryPath, execStart };
+  }
+
+  if (!(await pathExists(libraryPath))) {
+    if (!(await pathExists(librarySource))) {
+      throw new Error(`UOx library is missing at ${librarySource}.`);
+    }
+
+    await sudoSymlinkFile(librarySource, libraryPath);
+  }
+
+  await applySystemdServiceOverride({
+    serviceName,
+    user: ownerFolder,
+    group: getGameServerGroup(),
+    workingDirectory: serverDirectory,
+    execStart,
+  });
+
+  return { skipped: false, serverDirectory, libraryPath, execStart };
+}
+
+export async function downgradeCodUoServerTo151(serviceName: string, fallbackExecStart: string) {
+  assertSafeServiceName(serviceName);
+
+  const serviceMatch = serviceName.match(/^coduo-(\d+)\.service$/);
+
+  if (!serviceMatch) {
+    throw new Error("CoD: UO 1.51 downgrade is only available for coduo services.");
+  }
+
+  assertSafePort(Number(serviceMatch[1]));
+
+  const effectiveExecStart = await getEffectiveSystemdExecStart(serviceName, fallbackExecStart);
+  const serverDirectory = getServerDirectoryFromExecStart(effectiveExecStart);
+  const [ownerFolder, game] = serverDirectory.slice(getGameServersRoot().length + 1).split("/");
+
+  assertSafePathSegment(ownerFolder, "owner folder");
+
+  if (game !== "coduo") {
+    throw new Error("CoD: UO 1.51 downgrade is only available for coduo server folders.");
+  }
+
+  const binaryPath = getGameExecutablePath(effectiveExecStart);
+  const execStart = buildCodUo151ExecStart(effectiveExecStart, binaryPath);
 
   if (process.env.SYSTEMD_SERVER_PROVISIONING_ENABLED !== "true") {
     return { skipped: true, serverDirectory, execStart };

@@ -1579,8 +1579,11 @@ function ServerConfigEditor({
   setMessage: (message: string) => void;
 }) {
   const isVoiceServer = isVoiceGameServer(server);
-  const canUpgradeCod16 = canEditFullStartup && !isVoiceServer && getServerGame(server) === "cod1";
+  const serverGame = getServerGame(server);
+  const canUpgradeCod16 = canEditFullStartup && !isVoiceServer && serverGame === "cod1";
+  const canUpgradeCodUo16 = canEditFullStartup && !isVoiceServer && serverGame === "coduo";
   const isCod16 = canUpgradeCod16 && server.gameVersion === "1.6";
+  const isCodUo16 = canUpgradeCodUo16 && server.gameVersion === "1.6";
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1666,6 +1669,38 @@ function ServerConfigEditor({
       await reload();
     } else {
       setMessage(data?.error ?? "Could not downgrade CoD1 server to v1.5.");
+    }
+  }
+
+  async function upgradeCodUo16() {
+    if (!window.confirm(`Enable UOx 1.6 for ${server.name}? The server will not restart automatically.`)) {
+      return;
+    }
+
+    const response = await fetch(`/api/servers/${server.id}/coduo16-upgrade`, { method: "POST" });
+    const data = (await response.json().catch(() => null)) as { error?: string; serverDirectory?: string } | null;
+
+    if (response.ok) {
+      setMessage(data?.serverDirectory ? `UOx 1.6 enabled for ${data.serverDirectory}.` : "UOx 1.6 enabled.");
+      await reload();
+    } else {
+      setMessage(data?.error ?? "Could not enable UOx 1.6.");
+    }
+  }
+
+  async function downgradeCodUo16() {
+    if (!window.confirm(`Restore ${server.name} to CoD: UO v1.51 startup? The server will not restart automatically.`)) {
+      return;
+    }
+
+    const response = await fetch(`/api/servers/${server.id}/coduo16-downgrade`, { method: "POST" });
+    const data = (await response.json().catch(() => null)) as { error?: string; serverDirectory?: string } | null;
+
+    if (response.ok) {
+      setMessage(data?.serverDirectory ? `CoD: UO v1.51 startup restored at ${data.serverDirectory}.` : "CoD: UO v1.51 startup restored.");
+      await reload();
+    } else {
+      setMessage(data?.error ?? "Could not restore CoD: UO v1.51 startup.");
     }
   }
 
@@ -1770,6 +1805,15 @@ function ServerConfigEditor({
               className={`gp-btn ${isCod16 ? "gp-btn-warn" : "gp-btn-success"}`}
             >
               {isCod16 ? "Downgrade to v1.5" : "Upgrade to v1.6"}
+            </button>
+          ) : null}
+          {canUpgradeCodUo16 ? (
+            <button
+              type="button"
+              onClick={isCodUo16 ? downgradeCodUo16 : upgradeCodUo16}
+              className={`gp-btn ${isCodUo16 ? "gp-btn-warn" : "gp-btn-success"}`}
+            >
+              {isCodUo16 ? "Downgrade to v1.51" : "Upgrade to UOx v1.6"}
             </button>
           ) : null}
         </div>
