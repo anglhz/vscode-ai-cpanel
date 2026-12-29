@@ -52,8 +52,22 @@ export type StartupSettings = {
   extraParameters?: string;
 };
 
+export function getRconPasswordCvar(serviceName: string) {
+  return serviceName.startsWith("cod4-") ? "rcon_password" : "rconpassword";
+}
+
+export function getRconPasswordFromExecStart(execStart: string, serviceName: string) {
+  const cvar = getRconPasswordCvar(serviceName);
+  const matches = execStart.matchAll(new RegExp(
+    `(?:^|\\s)\\+set\\s+${cvar}\\s+(?:"((?:\\\\.|[^"\\\\])*)"|([^"\\s+][^\\s]*))`,
+    "gi",
+  ));
+  const last = [...matches].at(-1);
+  return last?.[1]?.replace(/\\(["\\])/g, "$1") ?? last?.[2];
+}
+
 export function composeExecStart(systemdServiceName: string, settings: StartupSettings) {
-  return composeExecStartFromBase(getExecStartBase(systemdServiceName), settings);
+  return composeExecStartFromBase(getExecStartBase(systemdServiceName), settings, systemdServiceName);
 }
 
 export function composeExecStartFromExisting(
@@ -65,7 +79,7 @@ export function composeExecStartFromExisting(
   return composeExecStartFromBase(
     getExistingExecStartBase(existingExecStart, systemdServiceName, existingSettings),
     settings,
-    systemdServiceName.startsWith("cod4-"),
+    systemdServiceName,
   );
 }
 
@@ -76,9 +90,10 @@ function getExistingExecStartBase(
 ) {
   let base = existingExecStart.trim() || getExecStartBase(systemdServiceName);
   const managedSetNames = ["fs_game", "sv_punkbuster", "rconpassword"];
+  if (systemdServiceName.startsWith("cod4-")) managedSetNames.push("rcon_password");
 
   for (const name of managedSetNames) {
-    base = base.replace(new RegExp(`(?:^|\\s)\\+set\\s+${name}\\s+(?:"[^"]*"|\\S+)`, "gi"), " ");
+    base = base.replace(new RegExp(`(?:^|\\s)\\+set\\s+${name}\\s+(?:"(?:\\\\.|[^"\\\\])*"|\\S+)`, "gi"), " ");
   }
 
   base = base.replace(/(?:^|\s)\+exec\s+(?:"[^"]*"|\S+)/gi, " ");
@@ -92,14 +107,14 @@ function getExistingExecStartBase(
   return base.replace(/\s+/g, " ").trim();
 }
 
-function composeExecStartFromBase(base: string, settings: StartupSettings, moveTrailingMap = false) {
+function composeExecStartFromBase(base: string, settings: StartupSettings, serviceName: string) {
   const normalizedBase = normalizeExecStartBase(base);
   const hasMapRotate = /(?:^|\s)\+map_rotate(?:\s|$)/i.test(normalizedBase);
   const baseWithoutMapRotate = normalizedBase
     .replace(/(?:^|\s)\+map_rotate(?=\s|$)/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
-  const trailingMap = moveTrailingMap ? baseWithoutMapRotate.match(/\s(\+map\s+[a-z0-9_]+)$/i) : null;
+  const trailingMap = serviceName.startsWith("cod4-") ? baseWithoutMapRotate.match(/\s(\+map\s+[a-z0-9_]+)$/i) : null;
   const parts = [trailingMap ? baseWithoutMapRotate.slice(0, trailingMap.index) : baseWithoutMapRotate];
   const fsGame = settings.fsGame?.trim();
   const configFile = settings.configFile?.trim();
@@ -117,14 +132,14 @@ function composeExecStartFromBase(base: string, settings: StartupSettings, moveT
   }
 
   if (rconPassword) {
-    parts.push(`+set rconpassword "${escapeQuotedValue(rconPassword)}"`);
+    parts.push(`+set ${getRconPasswordCvar(serviceName)} "${escapeQuotedValue(rconPassword)}"`);
   }
 
   if (extraParameters) {
     parts.push(extraParameters);
   }
 
-  if (hasMapRotate) {
+  if (hasMapRotate && !trailingMap) {
     parts.push("+map_rotate");
   }
   if (trailingMap) {

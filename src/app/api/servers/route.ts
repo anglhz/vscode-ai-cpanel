@@ -77,6 +77,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Selected node was not found." }, { status: 400 });
   }
 
+  if (parsed.data.game === "cod4") {
+    const serviceName = `cod4-${parsed.data.port}.service`;
+    const existing = await prisma.gameServer.findUnique({
+      where: { systemdServiceName: serviceName },
+      select: { id: true },
+    });
+    if (existing) {
+      return NextResponse.json({ error: `${serviceName} is already registered in the panel.` }, { status: 409 });
+    }
+  }
+
   let provisioned;
   try {
     const provisionPayload = {

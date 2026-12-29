@@ -8,7 +8,7 @@ export const GAME_PROFILES: Record<
   {
     label: string;
     defaultBinaryName: string;
-    serviceType: "simple" | "forking";
+    serviceType: "simple" | "exec" | "forking";
   }
 > = {
   cod1: {
@@ -29,7 +29,7 @@ export const GAME_PROFILES: Record<
   cod4: {
     label: "Call of Duty: Modern Warfare",
     defaultBinaryName: "cod4x18_dedrun",
-    serviceType: "simple",
+    serviceType: "exec",
   },
   ts3: {
     label: "TeamSpeak 3",

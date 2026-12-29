@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
+import { getRconPasswordFromExecStart } from "@/lib/exec-start";
 import { isLocalNode } from "@/lib/node-client";
 import { prisma } from "@/lib/prisma";
 import { canAccessServer } from "@/lib/rbac";
@@ -21,16 +22,6 @@ function getPublicIp(node?: { publicIp: string } | null) {
 
 function getPortFromServer(execStart: string, serviceName: string) {
   return execStart.match(/\+set\s+net_port\s+(\d+)/)?.[1] ?? serviceName.match(/^[a-zA-Z0-9_-]+-(\d+)\.service$/)?.[1] ?? null;
-}
-
-function getRconPasswordFromExecStart(execStart: string) {
-  const quoted = execStart.match(/\+set\s+rconpassword\s+"((?:\\"|[^"])*)"/);
-
-  if (quoted?.[1]) {
-    return quoted[1].replace(/\\"/g, '"').replace(/\\\\/g, "\\");
-  }
-
-  return execStart.match(/\+set\s+rconpassword\s+(\S+)/)?.[1] ?? "";
 }
 
 function isVoiceServer(serviceName: string, execStart: string) {
@@ -84,7 +75,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const output = await sendCodRcon({
       host: getPublicIp(server.node),
       port: Number(port),
-      password: server.rconPassword || getRconPasswordFromExecStart(effectiveExecStart),
+      password: getRconPasswordFromExecStart(effectiveExecStart, server.systemdServiceName) ?? server.rconPassword,
       command: parsed.data.command,
     });
 

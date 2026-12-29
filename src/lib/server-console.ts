@@ -14,40 +14,52 @@ export function streamSystemdLogs(serviceName: string, signal: AbortSignal) {
   assertSafeServiceName(serviceName);
 
   const encoder = new TextEncoder();
-  let child: ReturnType<typeof spawn> | null = null;
+  let cancelStream: (() => void) | undefined;
 
   return new ReadableStream<Uint8Array>({
     start(controller) {
-      child = spawn(
+      const journalctl = spawn(
         "sudo",
-        [SUDO_JOURNALCTL, "-u", serviceName, "-n", "200", "-f", "--no-pager", "-o", "short-iso"],
+        ["-n", SUDO_JOURNALCTL, "-u", serviceName, "-n", "200", "-f", "--no-pager", "-o", "short-iso"],
         {
           stdio: ["ignore", "pipe", "pipe"],
           windowsHide: true,
         },
       );
-      const journalctl = child;
-      const stdout = journalctl.stdout;
-      const stderr = journalctl.stderr;
-
-      if (!stdout || !stderr) {
-        throw new Error("Could not open journalctl output streams.");
-      }
+      const stdout = journalctl.stdout.setEncoding("utf8");
+      const stderr = journalctl.stderr.setEncoding("utf8");
+      let finished = false;
+      let pending = "";
 
       const send = (event: string, payload: unknown) => {
-        controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`));
+        if (!finished) controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`));
       };
 
-      const close = () => {
-        if (!journalctl.killed) {
-          journalctl.kill("SIGTERM");
-        }
+      const keepAlive = () => {
+        if (!finished) controller.enqueue(encoder.encode(": keep-alive\n\n"));
       };
+      const heartbeat = setInterval(keepAlive, 15_000);
 
-      signal.addEventListener("abort", close, { once: true });
+      const finish = (cancelled = false) => {
+        if (finished) return;
+        finished = true;
+        clearInterval(heartbeat);
+        signal.removeEventListener("abort", abort);
+        if (!cancelled) controller.close();
+      };
+      const stop = (cancelled = false) => {
+        finish(cancelled);
+        if (journalctl.exitCode === null && !journalctl.killed) journalctl.kill("SIGTERM");
+      };
+      const abort = () => stop();
+      cancelStream = () => stop(true);
+
+      signal.addEventListener("abort", abort, { once: true });
 
       stdout.on("data", (chunk) => {
-        for (const line of chunk.toString().split(/\r?\n/)) {
+        const lines = (pending + chunk).split(/\r?\n/);
+        pending = lines.pop() ?? "";
+        for (const line of lines) {
           if (line.trim()) {
             send("log", { line });
           }
@@ -63,18 +75,20 @@ export function streamSystemdLogs(serviceName: string, signal: AbortSignal) {
 
       journalctl.on("error", (error) => {
         send("console-error", { message: error.message });
-        controller.close();
+        finish();
       });
 
       journalctl.on("close", (code) => {
+        if (pending.trim()) send("log", { line: pending });
         send("close", { code });
-        controller.close();
+        finish();
       });
+
+      if (signal.aborted) abort();
+      else keepAlive();
     },
     cancel() {
-      if (child && !child.killed) {
-        child.kill("SIGTERM");
-      }
+      cancelStream?.();
     },
   });
 }
@@ -104,34 +118,38 @@ export function sendCodRcon({
     }
 
     const socket = dgram.createSocket("udp4");
-    const timeout = setTimeout(() => {
-      socket.close();
-      reject(new Error("RCON request timed out."));
-    }, 5_000);
-    const packet = Buffer.from(`\xff\xff\xff\xffrcon ${password} ${trimmedCommand}`, "binary");
+    const header = Buffer.from([255, 255, 255, 255]);
+    const packet = Buffer.concat([header, Buffer.from(`rcon ${password} ${trimmedCommand}`, "latin1")]);
     const responses: string[] = [];
+    let responseTimer: ReturnType<typeof setTimeout> | undefined;
+    let finished = false;
+    const timeout = setTimeout(() => finish(new Error("RCON request timed out.")), 5_000);
+
+    function finish(error?: Error) {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timeout);
+      clearTimeout(responseTimer);
+      socket.close();
+      if (error) reject(error);
+      else resolve(responses.filter(Boolean).join("\n") || "RCON command sent.");
+    }
 
     socket.on("message", (message) => {
-      responses.push(message.toString("utf8").replace(/^\xff\xff\xff\xffprint\n?/, "").trim());
-      clearTimeout(timeout);
-      setTimeout(() => {
-        socket.close();
-        resolve(responses.filter(Boolean).join("\n") || "RCON command sent.");
-      }, 150);
-    });
-
-    socket.on("error", (error) => {
-      clearTimeout(timeout);
-      socket.close();
-      reject(error);
-    });
-
-    socket.send(packet, port, host, (error) => {
-      if (error) {
-        clearTimeout(timeout);
-        socket.close();
-        reject(error);
+      if (!message.subarray(0, header.length).equals(header)) return;
+      const output = message.subarray(header.length).toString("utf8").replace(/^print(?:\r?\n|$)/, "").trim();
+      if (/^(?:bad rcon|invalid rcon password|no rconpassword set)/i.test(output)) {
+        finish(new Error("The game server rejected the RCON password. Check the running server's RCON setting."));
+        return;
       }
+      responses.push(output);
+      clearTimeout(responseTimer);
+      responseTimer = setTimeout(() => finish(), 150);
+    });
+
+    socket.on("error", finish);
+    socket.send(packet, port, host, (error) => {
+      if (error) finish(error);
     });
   });
 }

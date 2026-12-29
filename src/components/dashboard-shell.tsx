@@ -1449,11 +1449,12 @@ function ServerConsole({
     });
 
     events.addEventListener("close", () => {
+      events.close();
       setConnected(false);
     });
 
     events.onerror = () => {
-      setError("Console stream disconnected.");
+      setError((current) => current || "Console stream disconnected.");
       setConnected(false);
       events.close();
     };
@@ -1627,7 +1628,10 @@ function ServerConfigEditor({
   }
 
   async function deleteServer() {
-    if (!isAdmin || !window.confirm(`Delete ${server.name} from the panel?`)) {
+    const confirmation = serverGame === "cod4"
+      ? `Delete ${server.name}, its systemd service, and its instance files?`
+      : `Delete ${server.name} from the panel?`;
+    if (!isAdmin || !window.confirm(confirmation)) {
       return;
     }
 
@@ -1773,7 +1777,7 @@ function ServerConfigEditor({
               />
             </label>
             <label className="block">
-              <span className="gp-eyebrow mb-2 block">rconpassword</span>
+              <span className="gp-eyebrow mb-2 block">{serverGame === "cod4" ? "rcon_password" : "rconpassword"}</span>
               <input
                 name="rconPassword"
                 type="password"

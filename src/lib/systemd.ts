@@ -10,6 +10,7 @@ import { COD4_CONFIG_FILE, GAME_PROFILES, isGameKey, type GameKey } from "@/lib/
 const execFileAsync = promisify(execFile);
 const ALLOWED_ACTIONS = ["start", "stop", "restart"] as const;
 const SERVICE_NAME_PATTERN = /^[a-zA-Z0-9_.@:-]+\.service$/;
+const COD4_SERVICE_PATTERN = /^cod4-(\d+)\.service$/;
 const BINARY_NAME_PATTERN = /^[a-zA-Z0-9_.\/-]+$/;
 const PATH_SEGMENT_PATTERN = /^[a-zA-Z0-9_-]+$/;
 const SUDO_MKDIR = "/usr/bin/mkdir";
@@ -155,6 +156,19 @@ async function pathExists(path: string) {
   } catch {
     return false;
   }
+}
+
+function runAsCod4Owner(owner: string, command: string, ...args: string[]) {
+  assertSafePathSegment(owner, "CoD4x server owner");
+  if (["root", "game_root"].includes(owner) || /^\d+$/.test(owner)) {
+    throw new Error("CoD4x requires a non-root SFTP account.");
+  }
+
+  // Instance folders are writable by the SFTP owner. Run file operations as that owner.
+  return execFileAsync("sudo", ["-n", "-u", owner, "-g", getGameServerGroup(), "--", command, ...args], {
+    timeout: 30_000,
+    windowsHide: true,
+  });
 }
 
 async function sudoSymlinkContents(sourceDirectory: string, targetDirectory: string, excludeNames: string[] = []) {
@@ -317,27 +331,19 @@ async function provisionCod4xFiles(serverDir: string, owner: string, binaryName:
     throw new Error(`CoD4x template has no .iwd archives in ${main}.`);
   }
 
-  // The destination is writable by the SFTP owner. Do not copy or link into it as root.
-  async function runAsOwner(command: string, ...args: string[]) {
-    await execFileAsync("sudo", ["-n", "-u", owner, "-g", getGameServerGroup(), "--", command, ...args], {
-      timeout: 30_000,
-      windowsHide: true,
-    });
-  }
-
   async function copy(source: string, target: string, recursive = false) {
     if (!(await pathExists(target))) {
-      await runAsOwner(SUDO_CP, recursive ? "-RnPT" : "-nPT", source, target);
+      await runAsCod4Owner(owner, SUDO_CP, recursive ? "-RnPT" : "-nPT", source, target);
     }
   }
 
   async function link(source: string, target: string) {
     if (!(await pathExists(target))) {
-      await runAsOwner(SUDO_LN, "-sT", source, target);
+      await runAsCod4Owner(owner, SUDO_LN, "-sT", source, target);
     }
   }
 
-  await runAsOwner(SUDO_MKDIR, "-p", `${serverDir}/main`);
+  await runAsCod4Owner(owner, SUDO_MKDIR, "-p", `${serverDir}/main`);
   await copy(binary, `${serverDir}/${binaryName}`);
   await copy(config, `${serverDir}/main/${COD4_CONFIG_FILE}`);
 
@@ -349,6 +355,21 @@ async function provisionCod4xFiles(serverDir: string, owner: string, binaryName:
   await link(`${template}/zone`, `${serverDir}/zone`);
   for (const archive of archives) {
     await link(`${main}/${archive.name}`, `${serverDir}/main/${archive.name}`);
+  }
+
+  const instanceBinary = `${serverDir}/${binaryName}`;
+  const instanceConfig = `${serverDir}/main/${COD4_CONFIG_FILE}`;
+  if (!(await stat(instanceBinary).catch(() => null))?.isFile()) {
+    throw new Error(`CoD4x executable was not installed at ${instanceBinary}.`);
+  }
+  await access(instanceBinary, constants.X_OK).catch(() => {
+    throw new Error(`CoD4x instance binary is not executable: ${instanceBinary}`);
+  });
+  if (!(await stat(instanceConfig).catch(() => null))?.isFile()) {
+    throw new Error(`CoD4x config was not installed at ${instanceConfig}.`);
+  }
+  if (!(await stat(`${serverDir}/zone`).catch(() => null))?.isDirectory()) {
+    throw new Error(`CoD4x instance has no usable zone directory: ${serverDir}/zone`);
   }
 }
 
@@ -633,6 +654,44 @@ export async function getEffectiveSystemdExecStart(serviceName: string, fallback
 }
 
 export async function deleteProvisionedServerDirectory(serviceName: string, fallbackExecStart: string) {
+  const cod4Service = COD4_SERVICE_PATTERN.exec(serviceName);
+  if (cod4Service) {
+    const serverDirectory = getServerDirectoryFromExecStart(fallbackExecStart);
+    const [owner, game, port] = serverDirectory.slice(getGameServersRoot().length + 1).split("/");
+    if (game !== "cod4" || port !== cod4Service[1] || ["root", "game_root"].includes(owner) || /^\d+$/.test(owner)) {
+      throw new Error("CoD4x instance path does not match the service being deleted.");
+    }
+    if (process.env.SYSTEMD_SERVER_PROVISIONING_ENABLED !== "true") {
+      return { skipped: true, serverDirectory };
+    }
+
+    const unitPath = `${getSystemdUnitDir()}/${serviceName}`;
+    const overridePath = `${unitPath}.d/override.conf`;
+    const unitExists = await pathExists(unitPath);
+    const overrideExists = await pathExists(overridePath);
+    const systemOptions = { timeout: 30_000, windowsHide: true };
+    if (unitExists) {
+      const baseExecStart = await getBaseSystemdExecStart(serviceName, "");
+      if (originalExecStartForServer(baseExecStart, serverDirectory) === undefined) {
+        throw new Error(`${serviceName} does not point to this CoD4x instance. No files were removed.`);
+      }
+      await execFileAsync("sudo", ["-n", SUDO_SYSTEMCTL, "stop", serviceName], systemOptions);
+      await execFileAsync("sudo", ["-n", SUDO_SYSTEMCTL, "disable", serviceName], systemOptions);
+    }
+
+    if (await pathExists(serverDirectory)) {
+      await runAsCod4Owner(owner, SUDO_RM, "-rf", "--", serverDirectory);
+    }
+    if (overrideExists) {
+      await execFileAsync("sudo", ["-n", SUDO_RM, "-f", "--", overridePath], systemOptions);
+    }
+    if (unitExists) {
+      await execFileAsync("sudo", ["-n", SUDO_RM, "-f", "--", unitPath], systemOptions);
+    }
+    await execFileAsync("sudo", ["-n", SUDO_SYSTEMCTL, "daemon-reload"], systemOptions);
+    return { skipped: false, serverDirectory };
+  }
+
   const effectiveExecStart = await getEffectiveSystemdExecStart(serviceName, fallbackExecStart);
   const serverDirectory = getServerDirectoryFromExecStart(effectiveExecStart);
 
@@ -1070,6 +1129,13 @@ export async function provisionSystemdServer(config: {
   if (config.game === "cod4") {
     if (await pathExists(servicePath)) {
       throw new Error(`Systemd unit already exists: ${built.serviceName}. Use a free port or edit the existing server.`);
+    }
+    const dropIns = await readdir(`${servicePath}.d`).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    });
+    if (dropIns.some((file) => file.endsWith(".conf"))) {
+      throw new Error(`Systemd drop-ins already exist for ${built.serviceName}. Remove or archive them before creating the server.`);
     }
     await provisionCod4xFiles(
       built.serverDir,

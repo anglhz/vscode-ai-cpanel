@@ -63,6 +63,31 @@ Validate the file with `sudo visudo -cf /etc/sudoers.d/intuitive-gamepanel-cod4x
 Do not grant these file-copy commands as root; instance directories are writable
 by their owners.
 
+## Delete And Recreate
+
+Deploy the updated panel **before** deleting the old server. The new delete
+flow stops and disables the CoD4 unit, removes the instance directory, and
+removes the unit and the panel's `override.conf`. It does not remove the
+shared template. Back up any per-server settings you want to keep, such as
+`main/cod4server.cfg`, before deleting.
+
+For `sftp_anglhz` on `28802`, add these exact permissions to the same
+sudoers drop-in before using Delete Server. Keep your existing `systemctl stop`
+and `systemctl daemon-reload` permissions. Adjust the instance and service
+paths if your server uses different ones.
+
+```sudoers
+gamepanel ALL=(sftp_anglhz : gamepanel-games) NOPASSWD: /usr/bin/rm -rf -- /opt/game-servers/sftp_anglhz/cod4/28802
+gamepanel ALL=(root) NOPASSWD: /usr/bin/systemctl disable cod4-28802.service
+gamepanel ALL=(root) NOPASSWD: /usr/bin/rm -f -- /etc/systemd/system/cod4-28802.service
+gamepanel ALL=(root) NOPASSWD: /usr/bin/rm -f -- /etc/systemd/system/cod4-28802.service.d/override.conf
+```
+
+If the server was already deleted by an older panel build, its unit or drop-in
+may remain on disk. Check `sudo systemctl cat cod4-28802.service` and archive
+the old files as an Ubuntu administrator before retrying. Any additional custom
+drop-ins are left alone and must be reviewed before reusing the port.
+
 ## First Start
 
 Create the server in the panel. Its working directory, `fs_homepath`, and
@@ -71,10 +96,36 @@ does not overwrite existing instance files or modify existing services by itself
 Shared links resolve on Ubuntu; an SFTP client confined to the owner's directory
 may not be able to open links pointing outside its chroot.
 
-The default command executes `cod4server.cfg` before loading `mp_crossfire`.
+The default command executes `cod4server.cfg` before loading `mp_crossfire`,
+without adding `+map_rotate` to `ExecStart`. If a cfg executes `map_rotate`
+itself, remove that command from the template to avoid loading two maps.
 Review the copied config before starting, stop any LinuxGSM process already using
 that port, then start from the panel and check the journal:
 
 ```bash
 sudo journalctl -u cod4-28802.service -n 80 --no-pager
 ```
+
+## Live Console And RCON
+
+**Connect** reads systemd logs. It does not use the game's RCON password.
+Check the exact journal command as the panel account (`Ctrl+C` to stop):
+
+```bash
+sudo -u gamepanel sudo -n /usr/bin/journalctl -u cod4-28802.service -n 200 -f --no-pager -o short-iso
+```
+
+If the command is denied and the panel does not already have a matching rule,
+authorize just this unit in the sudoers drop-in and validate it with `visudo`:
+
+```sudoers
+gamepanel ALL=(root) NOPASSWD: /usr/bin/journalctl -u cod4-28802.service -n 200 -f --no-pager -o short-iso
+```
+
+**Send** uses the running game's RCON password. CoD4x uses `rcon_password`,
+as documented in the [CoD4x setup guide](https://github.com/callofduty4x/CoD4x_Server/wiki/Server-setup#configuration).
+The panel reads it from `ExecStart` or its saved RCON field, not from `.cfg`
+files. If editing `ExecStart` directly, put `+set rcon_password "YOUR_PASSWORD"`
+after `+exec cod4server.cfg` and before `+map mp_crossfire`, then restart the
+game and try `status`. Use a unique password of at least eight characters,
+without spaces, and do not put it in the shared template.
