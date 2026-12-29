@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdmin, requireUser } from "@/lib/auth";
-import { GAME_KEYS } from "@/lib/game-profiles";
+import { COD4_CONFIG_FILE, GAME_KEYS } from "@/lib/game-profiles";
 import { isLocalNode, remoteProvisionServer } from "@/lib/node-client";
 import { prisma } from "@/lib/prisma";
 import { serializeServerWithEffectiveExecStart } from "@/lib/serializers";
@@ -106,6 +106,7 @@ export async function POST(request: Request) {
         nodeId: node.id,
         systemdServiceName: provisioned.serviceName,
         execStart: provisioned.execStart,
+        ...(parsed.data.game === "cod4" ? { configFile: COD4_CONFIG_FILE } : {}),
         status: parsed.data.status ?? "UNKNOWN",
         displayOrder: nextDisplayOrder,
         assignedUsers: {

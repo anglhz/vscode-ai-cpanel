@@ -39,7 +39,7 @@ function getServerGameVersion(serviceName: string, execStart: string) {
   }
 
   if (serviceName.startsWith("cod4-")) {
-    return "1.7";
+    return /\/cod4x18_dedrun(?:\s|$)/.test(execStart) ? "CoD4x" : "1.7";
   }
 
   if (serviceName.startsWith("ts3-")) {

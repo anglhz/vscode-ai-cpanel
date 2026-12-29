@@ -1160,7 +1160,7 @@ function ServerRow({
     ? { count: players.playerCount, maxClients: players.maxClients }
     : playerSummary;
   const playerSummaryLabel = formatPlayerSummary(rowPlayerSummary);
-  const versionLabel = server.gameVersion ? `v${server.gameVersion}` : "";
+  const versionLabel = server.gameVersion === "CoD4x" ? server.gameVersion : server.gameVersion ? `v${server.gameVersion}` : "";
 
   return (
     <details

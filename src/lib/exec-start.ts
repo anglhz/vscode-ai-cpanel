@@ -65,6 +65,7 @@ export function composeExecStartFromExisting(
   return composeExecStartFromBase(
     getExistingExecStartBase(existingExecStart, systemdServiceName, existingSettings),
     settings,
+    systemdServiceName.startsWith("cod4-"),
   );
 }
 
@@ -91,14 +92,15 @@ function getExistingExecStartBase(
   return base.replace(/\s+/g, " ").trim();
 }
 
-function composeExecStartFromBase(base: string, settings: StartupSettings) {
+function composeExecStartFromBase(base: string, settings: StartupSettings, moveTrailingMap = false) {
   const normalizedBase = normalizeExecStartBase(base);
   const hasMapRotate = /(?:^|\s)\+map_rotate(?:\s|$)/i.test(normalizedBase);
   const baseWithoutMapRotate = normalizedBase
     .replace(/(?:^|\s)\+map_rotate(?=\s|$)/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
-  const parts = [baseWithoutMapRotate];
+  const trailingMap = moveTrailingMap ? baseWithoutMapRotate.match(/\s(\+map\s+[a-z0-9_]+)$/i) : null;
+  const parts = [trailingMap ? baseWithoutMapRotate.slice(0, trailingMap.index) : baseWithoutMapRotate];
   const fsGame = settings.fsGame?.trim();
   const configFile = settings.configFile?.trim();
   const rconPassword = settings.rconPassword?.trim();
@@ -124,6 +126,9 @@ function composeExecStartFromBase(base: string, settings: StartupSettings) {
 
   if (hasMapRotate) {
     parts.push("+map_rotate");
+  }
+  if (trailingMap) {
+    parts.push(trailingMap[1]);
   }
 
   return parts.join(" ");

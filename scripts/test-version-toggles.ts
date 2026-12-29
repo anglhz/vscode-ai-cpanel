@@ -6,6 +6,7 @@ import {
   isCodUo16ExecStart,
 } from "../src/lib/coduo-version";
 import { composeExecStartFromExisting } from "../src/lib/exec-start";
+import { buildProvisionedServerConfig } from "../src/lib/systemd";
 
 const binaryPath = "/opt/game-servers/unitedbase/coduo/28801/coduo_lnxded";
 const vanilla = `${binaryPath} +set fs_homepath /opt/game-servers/unitedbase/coduo/28801 +set fs_basepath /opt/game-servers/unitedbase/coduo/28801 +set dedicated 2 +set net_port 28801 +set sv_maxclients 16 +exec server_config.cfg +map_rotate +set sv_punkbuster 1 +exec server_config.cfg +set rconpassword unitedbase`;
@@ -48,4 +49,29 @@ assert.equal(
 );
 assert.equal(repairedUox.includes("+set fs_homepath /usr/bin"), false);
 
-console.log("Version toggle command tests passed.");
+const cod4x = buildProvisionedServerConfig({
+  name: "CoD4x Test",
+  ownerFolder: "sftp_anglhz",
+  game: "cod4",
+  port: 28802,
+  maxClients: 32,
+  binaryName: "cod4x18_dedrun",
+});
+
+assert.equal(cod4x.serviceName, "cod4-28802.service");
+assert.equal(cod4x.workingDirectory, cod4x.serverDir);
+assert.ok(cod4x.serviceContent.includes("\nUser=sftp_anglhz\n"));
+assert.ok(cod4x.execStart.startsWith(`${cod4x.serverDir}/cod4x18_dedrun `));
+assert.ok(cod4x.execStart.includes(`+set fs_homepath ${cod4x.serverDir} +set fs_basepath ${cod4x.serverDir}`));
+assert.ok(cod4x.execStart.includes("+set net_port 28802 +set sv_maxclients 32"));
+assert.ok(cod4x.execStart.endsWith("+exec cod4server.cfg +map mp_crossfire"));
+assert.ok(!cod4x.execStart.includes("+map_rotate"));
+
+const savedCod4x = composeExecStartFromExisting(cod4x.execStart, cod4x.serviceName, {
+  configFile: "cod4server.cfg",
+  extraParameters: "+set g_gametype sd",
+});
+assert.ok(savedCod4x.endsWith("+exec cod4server.cfg +set g_gametype sd +map mp_crossfire"));
+assert.equal(savedCod4x.match(/\+map mp_crossfire/g)?.length, 1);
+
+console.log("Version toggle and CoD4x startup command tests passed.");

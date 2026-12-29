@@ -1,10 +1,11 @@
 import { execFile } from "node:child_process";
-import { lstat, readdir, readFile } from "node:fs/promises";
+import { access, lstat, readdir, readFile, stat } from "node:fs/promises";
+import { constants } from "node:fs";
 import { spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { isCod1Version16ExecStart } from "@/lib/cod1-version";
 import { buildCodUo151ExecStart, buildCodUo16ExecStart, isCodUo16ExecStart } from "@/lib/coduo-version";
-import { GAME_PROFILES, isGameKey, type GameKey } from "@/lib/game-profiles";
+import { COD4_CONFIG_FILE, GAME_PROFILES, isGameKey, type GameKey } from "@/lib/game-profiles";
 
 const execFileAsync = promisify(execFile);
 const ALLOWED_ACTIONS = ["start", "stop", "restart"] as const;
@@ -61,6 +62,10 @@ function getCallOfDutyTemplateRoot() {
 
 function getCallOfDuty2TemplateRoot() {
   return process.env.CALL_OF_DUTY2_TEMPLATE_ROOT || `${getGameServersRoot()}/game_root/callofduty2`;
+}
+
+function getCallOfDuty4TemplateRoot() {
+  return process.env.CALL_OF_DUTY4_TEMPLATE_ROOT || `${getGameServersRoot()}/game_root/callofduty4`;
 }
 
 function getCallOfDuty16TemplateRoot() {
@@ -285,6 +290,65 @@ async function sudoSymlinkTopLevelFiles(sourceDirectory: string, targetDirectory
     }
 
     await sudoSymlinkFile(sourcePath, targetPath);
+  }
+}
+
+async function provisionCod4xFiles(serverDir: string, owner: string, binaryName: string) {
+  const template = getCallOfDuty4TemplateRoot();
+  const main = `${template}/main`;
+  const binary = `${template}/${binaryName}`;
+  const config = `${main}/${COD4_CONFIG_FILE}`;
+
+  for (const file of [binary, config]) {
+    if (!(await lstat(file).catch(() => null))?.isFile()) {
+      throw new Error(`CoD4x template requires a readable regular file at ${file}.`);
+    }
+  }
+  if (!(await stat(`${template}/zone`).catch(() => null))?.isDirectory()) {
+    throw new Error(`CoD4x template directory is missing or inaccessible: ${template}/zone`);
+  }
+  await access(binary, constants.X_OK).catch(() => {
+    throw new Error(`CoD4x template binary is not executable: ${binary}`);
+  });
+  const archives = (await readdir(main, { withFileTypes: true })).filter(
+    (entry) => entry.isFile() && /\.iwd$/i.test(entry.name),
+  );
+  if (archives.length === 0) {
+    throw new Error(`CoD4x template has no .iwd archives in ${main}.`);
+  }
+
+  // The destination is writable by the SFTP owner. Do not copy or link into it as root.
+  async function runAsOwner(command: string, ...args: string[]) {
+    await execFileAsync("sudo", ["-n", "-u", owner, "-g", getGameServerGroup(), "--", command, ...args], {
+      timeout: 30_000,
+      windowsHide: true,
+    });
+  }
+
+  async function copy(source: string, target: string, recursive = false) {
+    if (!(await pathExists(target))) {
+      await runAsOwner(SUDO_CP, recursive ? "-RnPT" : "-nPT", source, target);
+    }
+  }
+
+  async function link(source: string, target: string) {
+    if (!(await pathExists(target))) {
+      await runAsOwner(SUDO_LN, "-sT", source, target);
+    }
+  }
+
+  await runAsOwner(SUDO_MKDIR, "-p", `${serverDir}/main`);
+  await copy(binary, `${serverDir}/${binaryName}`);
+  await copy(config, `${serverDir}/main/${COD4_CONFIG_FILE}`);
+
+  for (const file of ["globalconfig.cfg", "steam_api.so", "steamclient.so", "runtime"]) {
+    if (await pathExists(`${template}/${file}`)) {
+      await copy(`${template}/${file}`, `${serverDir}/${file}`, file === "runtime");
+    }
+  }
+  await link(`${template}/zone`, `${serverDir}/zone`);
+  for (const archive of archives) {
+    await link(`${main}/${archive.name}`, `${serverDir}/main/${archive.name}`);
   }
 }
 
@@ -948,12 +1012,20 @@ export function buildProvisionedServerConfig({
   const serverDir = `${root}/${ownerFolder}/${game}/${port}`;
   const serviceName = `${game}-${port}.service`;
   const effectiveBinaryName = binaryName || profile.defaultBinaryName;
+  if (game === "cod4" && !/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(effectiveBinaryName)) {
+    throw new Error("CoD4x binary must be a filename in the template root.");
+  }
+  if (/[\r\n]/.test(name)) {
+    throw new Error("Server name must be a single line.");
+  }
   const binaryPath = `${serverDir}/${effectiveBinaryName}`;
   const workingDirectory = getWorkingDirectoryFromExecStart(binaryPath);
-  const execStart =
-    game === "ts3"
-      ? `${binaryPath} start default_voice_port=${port} query_port=10011 filetransfer_port=30033`
-      : `${binaryPath} +set fs_homepath ${workingDirectory} +set fs_basepath ${workingDirectory} +set dedicated 2 +set net_port ${port} +set sv_maxclients ${maxClients} +exec server_config.cfg +map_rotate`;
+  const gameArgs = `+set fs_homepath ${workingDirectory} +set fs_basepath ${workingDirectory} +set dedicated 2 +set net_port ${port} +set sv_maxclients ${maxClients}`;
+  const execStart = game === "ts3"
+    ? `${binaryPath} start default_voice_port=${port} query_port=10011 filetransfer_port=30033`
+    : game === "cod4"
+      ? `${binaryPath} ${gameArgs} +set sv_punkbuster 0 +set sv_authorizemode -1 +set net_ip 0.0.0.0 +exec ${COD4_CONFIG_FILE} +map mp_crossfire`
+      : `${binaryPath} ${gameArgs} +exec server_config.cfg +map_rotate`;
   const serviceExtra =
     game === "ts3"
       ? `Environment=TS3SERVER_LICENSE=accept\nExecStop=${binaryPath} stop\nExecReload=${binaryPath} restart\n`
@@ -994,33 +1066,45 @@ export async function provisionSystemdServer(config: {
   }
 
   const servicePath = `${getSystemdUnitDir()}/${built.serviceName}`;
-  const owner = `${config.ownerFolder}:${getGameServerGroup()}`;
 
-  await execFileAsync("sudo", [SUDO_GROUPADD, "-f", getGameServerGroup()], {
-    timeout: 10_000,
-    windowsHide: true,
-  });
-  await execFileAsync("sudo", [SUDO_MKDIR, "-p", built.serverDir], {
-    timeout: 10_000,
-    windowsHide: true,
-  });
-  await execFileAsync("sudo", [SUDO_MKDIR, "-p", built.workingDirectory], {
-    timeout: 10_000,
-    windowsHide: true,
-  });
-  await execFileAsync("sudo", [SUDO_CHOWN, owner, built.serverDir], {
-    timeout: 10_000,
-    windowsHide: true,
-  });
-  await execFileAsync("sudo", [SUDO_CHOWN, owner, built.workingDirectory], {
-    timeout: 10_000,
-    windowsHide: true,
-  });
-  await provisionCallOfDutyFiles({
-    game: config.game as GameKey,
-    serverDir: built.serverDir,
-    ownerFolder: config.ownerFolder,
-  });
+  if (config.game === "cod4") {
+    if (await pathExists(servicePath)) {
+      throw new Error(`Systemd unit already exists: ${built.serviceName}. Use a free port or edit the existing server.`);
+    }
+    await provisionCod4xFiles(
+      built.serverDir,
+      config.ownerFolder,
+      config.binaryName || GAME_PROFILES.cod4.defaultBinaryName,
+    );
+  } else {
+    const owner = `${config.ownerFolder}:${getGameServerGroup()}`;
+
+    await execFileAsync("sudo", [SUDO_GROUPADD, "-f", getGameServerGroup()], {
+      timeout: 10_000,
+      windowsHide: true,
+    });
+    await execFileAsync("sudo", [SUDO_MKDIR, "-p", built.serverDir], {
+      timeout: 10_000,
+      windowsHide: true,
+    });
+    await execFileAsync("sudo", [SUDO_MKDIR, "-p", built.workingDirectory], {
+      timeout: 10_000,
+      windowsHide: true,
+    });
+    await execFileAsync("sudo", [SUDO_CHOWN, owner, built.serverDir], {
+      timeout: 10_000,
+      windowsHide: true,
+    });
+    await execFileAsync("sudo", [SUDO_CHOWN, owner, built.workingDirectory], {
+      timeout: 10_000,
+      windowsHide: true,
+    });
+    await provisionCallOfDutyFiles({
+      game: config.game as GameKey,
+      serverDir: built.serverDir,
+      ownerFolder: config.ownerFolder,
+    });
+  }
   await sudoWriteFile(servicePath, built.serviceContent);
   await execFileAsync("sudo", [SUDO_SYSTEMCTL, "daemon-reload"], {
     timeout: 30_000,
