@@ -1,0 +1,121 @@
+# Intuitive Gamepanel sudoers (Ubuntu)
+# Legacy privileges are retained for existing features; they are not least-privilege.
+# Install the CoD4x helper under /usr/local/sbin as root before enabling its rule.
+# Validate after editing with:
+# sudo visudo -cf /etc/sudoers.d/intuitive-gamepanel
+
+# Shared groups for SFTP accounts and game services
+gamepanel ALL=(root) NOPASSWD: /usr/sbin/groupadd -f gamepanel-sftp
+gamepanel ALL=(root) NOPASSWD: /usr/sbin/groupadd -f gamepanel-games
+
+# SFTP account provisioning (legacy)
+gamepanel ALL=(root) NOPASSWD: /usr/sbin/useradd -m -d /opt/game-servers/* -s /usr/sbin/nologin *
+gamepanel ALL=(root) NOPASSWD: /usr/sbin/usermod -d /opt/game-servers/* -s /usr/sbin/nologin *
+gamepanel ALL=(root) NOPASSWD: /usr/sbin/usermod -aG gamepanel-sftp *
+gamepanel ALL=(root) NOPASSWD: /usr/sbin/usermod -aG gamepanel-games *
+gamepanel ALL=(root) NOPASSWD: /usr/sbin/chpasswd
+gamepanel ALL=(root) NOPASSWD: /usr/bin/passwd -u *
+
+# Legacy game instance directories and deletion
+gamepanel ALL=(root) NOPASSWD: /usr/bin/mkdir -p /opt/game-servers/*
+gamepanel ALL=(root) NOPASSWD: /usr/bin/mkdir -p /opt/game-servers/*/*
+gamepanel ALL=(root) NOPASSWD: /usr/bin/mkdir -p /opt/game-servers/*/*/*
+gamepanel ALL=(root) NOPASSWD: /usr/bin/rm -rf /opt/game-servers/*/*/*
+
+# CoD1 and United Offensive vanilla templates
+gamepanel ALL=(root) NOPASSWD: /usr/bin/mkdir -p /opt/game-servers/*/cod1/*/main
+gamepanel ALL=(root) NOPASSWD: /usr/bin/mkdir -p /opt/game-servers/*/cod1/*/pb
+gamepanel ALL=(root) NOPASSWD: /usr/bin/mkdir -p /opt/game-servers/*/cod1/*/__rPAMv115b5
+gamepanel ALL=(root) NOPASSWD: /usr/bin/ln -s /opt/game-servers/game_root/callofduty/* /opt/game-servers/*/*/*/*
+gamepanel ALL=(root) NOPASSWD: /usr/bin/ln -s /opt/game-servers/game_root/callofduty/*/* /opt/game-servers/*/*/*/*/*
+gamepanel ALL=(root) NOPASSWD: /usr/bin/cp /opt/game-servers/game_root/callofduty/server_cod1_config.cfg /opt/game-servers/*/cod1/*/main/server_config.cfg
+gamepanel ALL=(root) NOPASSWD: /usr/bin/cp /opt/game-servers/game_root/callofduty/server_uo_config.cfg /opt/game-servers/*/coduo/*/uo/server_config.cfg
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chmod +x /opt/game-servers/*/cod1/*/cod_lnxded
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chmod +x /opt/game-servers/*/coduo/*/coduo_lnxded
+
+# Call of Duty 1.6X upgrade
+gamepanel ALL=(root) NOPASSWD: /usr/bin/mkdir -p /opt/game-servers/*/cod1/*/cod16
+gamepanel ALL=(root) NOPASSWD: /usr/bin/mkdir -p /opt/game-servers/*/cod1/*/cod16/main
+gamepanel ALL=(root) NOPASSWD: /usr/bin/mkdir -p /opt/game-servers/*/cod1/*/cod16/__rPAMv115b5
+
+gamepanel ALL=(root) NOPASSWD: /usr/bin/ln -s /opt/game-servers/game_root/cod1.6/* /opt/game-servers/*/cod1/*/cod16/*
+gamepanel ALL=(root) NOPASSWD: /usr/bin/ln -s /opt/game-servers/game_root/cod1.6/main/* /opt/game-servers/*/cod1/*/cod16/main/*
+gamepanel ALL=(root) NOPASSWD: /usr/bin/ln -s /opt/game-servers/game_root/cod1.6/__rPAMv115b5/* /opt/game-servers/*/cod1/*/cod16/__rPAMv115b5/*
+
+gamepanel ALL=(root) NOPASSWD: /usr/bin/cp /opt/game-servers/game_root/cod1.6/matchdata.cfg /opt/game-servers/*/cod1/*/cod16/matchdata.cfg
+gamepanel ALL=(root) NOPASSWD: /usr/bin/cp /opt/game-servers/game_root/cod1.6/competitive.cfg /opt/game-servers/*/cod1/*/cod16/competitive.cfg
+gamepanel ALL=(root) NOPASSWD: /usr/bin/cp /opt/game-servers/game_root/cod1.6/main/config_mp_server.cfg /opt/game-servers/*/cod1/*/cod16/main/config_mp_server.cfg
+gamepanel ALL=(root) NOPASSWD: /usr/bin/cp /opt/game-servers/game_root/cod1.6/__rPAMv115b5/config_mp_server.cfg /opt/game-servers/*/cod1/*/cod16/__rPAMv115b5/config_mp_server.cfg
+
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chmod +x /opt/game-servers/*/cod1/*/cod16/start.sh
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chmod +x /opt/game-servers/*/cod1/*/cod16/cod_lnxded
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chmod +x /opt/game-servers/*/cod1/*/cod16/cod1plus.so
+
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chown *\:gamepanel-games /opt/game-servers/*/cod1/*/cod16
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chown *\:gamepanel-games /opt/game-servers/*/cod1/*/cod16/main
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chown *\:gamepanel-games /opt/game-servers/*/cod1/*/cod16/__rPAMv115b5
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chown -h *\:gamepanel-games /opt/game-servers/*/cod1/*/cod16/*
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chown -h *\:gamepanel-games /opt/game-servers/*/cod1/*/cod16/main/config_mp_server.cfg
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chown -h *\:gamepanel-games /opt/game-servers/*/cod1/*/cod16/__rPAMv115b5/config_mp_server.cfg
+
+# Call of Duty UO 1.6X upgrade
+gamepanel ALL=(root) NOPASSWD: /usr/bin/ln -s /opt/game-servers/game_root/coduo1.6/coduoplus_sv.so /opt/game-servers/*/coduo/*/coduoplus_sv.so
+gamepanel ALL=(root) NOPASSWD: /usr/bin/ln -s /opt/game-servers/game_root/coduo1.6/uo/* /opt/game-servers/*/coduo/*/uo/*
+gamepanel ALL=(root) NOPASSWD: /usr/bin/cp /opt/game-servers/game_root/coduo1.6/competitive.cfg /opt/game-servers/*/coduo/*/competitive.cfg
+gamepanel ALL=(root) NOPASSWD: /usr/bin/cp /opt/game-servers/game_root/coduo1.6/uo/*.cfg /opt/game-servers/*/coduo/*/uo/*.cfg
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chown *\:gamepanel-games /opt/game-servers/*/coduo/*/competitive.cfg
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chown *\:gamepanel-games /opt/game-servers/*/coduo/*/uo/*.cfg
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chmod 664 /opt/game-servers/*/coduo/*/competitive.cfg
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chmod 664 /opt/game-servers/*/coduo/*/uo/*.cfg
+
+# CoDBase manual link updater
+gamepanel ALL=(root) NOPASSWD: /usr/bin/ln -s /opt/game-servers/*/cod1/28901/*/* /opt/game-servers/*/cod1/*/*/*
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chown -R *\:gamepanel-games /opt/game-servers/*/cod1/*
+
+# CoD2x instance directories
+gamepanel ALL=(root) NOPASSWD: /usr/bin/mkdir -p /opt/game-servers/*/cod2/*/main
+gamepanel ALL=(root) NOPASSWD: /usr/bin/mkdir -p /opt/game-servers/*/cod2/*/pb
+
+# Call of Duty 2 symlinks
+gamepanel ALL=(root) NOPASSWD: /usr/bin/ln -s /opt/game-servers/game_root/callofduty2/cod2_lnxded /opt/game-servers/*/cod2/*/cod2_lnxded
+gamepanel ALL=(root) NOPASSWD: /usr/bin/ln -s /opt/game-servers/game_root/callofduty2/libCoD2x.so /opt/game-servers/*/cod2/*/libCoD2x.so
+gamepanel ALL=(root) NOPASSWD: /usr/bin/ln -s /opt/game-servers/game_root/callofduty2/main/* /opt/game-servers/*/cod2/*/main/*
+gamepanel ALL=(root) NOPASSWD: /usr/bin/ln -s /opt/game-servers/game_root/callofduty2/pb/* /opt/game-servers/*/cod2/*/pb/*
+
+# Call of Duty 2 config
+gamepanel ALL=(root) NOPASSWD: /usr/bin/cp /opt/game-servers/game_root/callofduty2/main/server_config.cfg /opt/game-servers/*/cod2/*/main/server_config.cfg
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chmod 664 /opt/game-servers/*/cod2/*/main/server_config.cfg
+
+# Call of Duty 2 runtime permissions
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chmod +x /opt/game-servers/*/cod2/*/cod2_lnxded
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chmod +x /opt/game-servers/*/cod2/*/libCoD2x.so
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chown -h *\:gamepanel-games /opt/game-servers/*/cod2/*/cod2_lnxded
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chown -h *\:gamepanel-games /opt/game-servers/*/cod2/*/libCoD2x.so
+
+# Ownership and permissions
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chown root\:root /opt/game-servers/*
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chown *\:gamepanel-games /opt/game-servers/*/*/*
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chown -R *\:gamepanel-games /opt/game-servers/*/*
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chmod 755 /opt/game-servers/*
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chmod -R 775 /opt/game-servers/*/*
+gamepanel ALL=(root) NOPASSWD: /usr/bin/chmod -R 775 /opt/game-servers/*/*/*
+
+# systemd unit files
+gamepanel ALL=(root) NOPASSWD: /usr/bin/tee /etc/systemd/system/*.service
+gamepanel ALL=(root) NOPASSWD: /usr/bin/mkdir -p /etc/systemd/system/*.service.d
+gamepanel ALL=(root) NOPASSWD: /usr/bin/tee /etc/systemd/system/*.service.d/override.conf
+
+# systemd service control
+gamepanel ALL=(root) NOPASSWD: /usr/bin/systemctl daemon-reload
+gamepanel ALL=(root) NOPASSWD: /usr/bin/systemctl enable *.service
+gamepanel ALL=(root) NOPASSWD: /usr/bin/systemctl start *.service
+gamepanel ALL=(root) NOPASSWD: /usr/bin/systemctl stop *.service
+gamepanel ALL=(root) NOPASSWD: /usr/bin/systemctl restart *.service
+gamepanel ALL=(root) NOPASSWD: /usr/bin/systemctl status *.service
+gamepanel ALL=(root) NOPASSWD: /usr/bin/systemctl is-active *.service
+gamepanel ALL=(root) NOPASSWD: /usr/bin/journalctl -u *.service -n * -f --no-pager -o short-iso
+gamepanel ALL=(root) NOPASSWD: /usr/bin/journalctl -u *.service -n * --no-pager -o short-iso
+
+# CoD4x file setup, service cleanup, and live logs (all valid instance ports)
+# Do not replace this with wildcard root permissions for cp, ln, or rm.
+gamepanel ALL=(root) NOPASSWD: NOSETENV: /usr/local/sbin/gamepanel-cod4x

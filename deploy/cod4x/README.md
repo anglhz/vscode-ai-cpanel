@@ -29,64 +29,43 @@ old `Logs/`, `serverstatus.xml`, or `sys_error.txt` into new instances. Add mods
 custom maps, and plugins to the individual instance as needed. Check capitalization
 when setting `fs_game`: Linux distinguishes `Mods/` from `mods/`.
 
-The default template location follows `GAME_SERVERS_ROOT`. Override it with
-`CALL_OF_DUTY4_TEMPLATE_ROOT` only when needed and update the paths in the sudoers
-rules accordingly. See the [CoD4x setup guide](https://github.com/callofduty4x/CoD4x_Server#setting-up-a-call-of-duty-4-server-with-cod4x)
+The helper uses this fixed Ubuntu layout: `/opt/game-servers`,
+`/etc/systemd/system`, `gamepanel-sftp`, and `gamepanel-games`. It accepts
+the shipped binary name `cod4x18_dedrun`. See the [CoD4x setup guide](https://github.com/callofduty4x/CoD4x_Server#setting-up-a-call-of-duty-4-server-with-cod4x)
 for the stock assets.
 
-## Ubuntu Permissions
+## One-Time Ubuntu Setup
 
-CoD4x file setup runs as the selected SFTP owner with group `gamepanel-games`.
-That user must already exist and have write access to their `cod4/` folder.
-The existing panel rules for creating and enabling systemd units still apply.
+After pulling the code, install the helper from the checkout as an administrator.
+Never point sudoers at the copy inside the panel's writable checkout.
 
-This example authorizes `gamepanel` to provision **one instance** for
-`sftp_anglhz` on port `28802`. Replace that owner and port with your choices.
-On a remote node, use its agent account instead of `gamepanel`. Use `sudo
-visudo -f /etc/sudoers.d/intuitive-gamepanel-cod4x` to edit the drop-in:
-
-```sudoers
-Cmnd_Alias GP_COD4X_28802 = \
-  /usr/bin/mkdir -p /opt/game-servers/sftp_anglhz/cod4/28802/main, \
-  /usr/bin/cp -nPT /opt/game-servers/game_root/callofduty4/cod4x18_dedrun /opt/game-servers/sftp_anglhz/cod4/28802/cod4x18_dedrun, \
-  /usr/bin/cp -nPT /opt/game-servers/game_root/callofduty4/main/cod4server.cfg /opt/game-servers/sftp_anglhz/cod4/28802/main/cod4server.cfg, \
-  /usr/bin/cp -nPT /opt/game-servers/game_root/callofduty4/globalconfig.cfg /opt/game-servers/sftp_anglhz/cod4/28802/globalconfig.cfg, \
-  /usr/bin/cp -nPT /opt/game-servers/game_root/callofduty4/steam_api.so /opt/game-servers/sftp_anglhz/cod4/28802/steam_api.so, \
-  /usr/bin/cp -nPT /opt/game-servers/game_root/callofduty4/steamclient.so /opt/game-servers/sftp_anglhz/cod4/28802/steamclient.so, \
-  /usr/bin/cp -RnPT /opt/game-servers/game_root/callofduty4/runtime /opt/game-servers/sftp_anglhz/cod4/28802/runtime, \
-  /usr/bin/ln -sT /opt/game-servers/game_root/callofduty4/zone /opt/game-servers/sftp_anglhz/cod4/28802/zone, \
-  /usr/bin/ln -sT /opt/game-servers/game_root/callofduty4/main/*.iwd /opt/game-servers/sftp_anglhz/cod4/28802/main/*.iwd
-gamepanel ALL=(sftp_anglhz : gamepanel-games) NOPASSWD: GP_COD4X_28802
+```bash
+sudo install -o root -g root -m 0755 deploy/cod4x/gamepanel-cod4x /usr/local/sbin/gamepanel-cod4x
 ```
 
-Validate the file with `sudo visudo -cf /etc/sudoers.d/intuitive-gamepanel-cod4x`.
-Do not grant these file-copy commands as root; instance directories are writable
-by their owners.
-
-## Delete And Recreate
-
-Deploy the updated panel **before** deleting the old server. The new delete
-flow stops and disables the CoD4 unit, removes the instance directory, and
-removes the unit and the panel's `override.conf`. It does not remove the
-shared template. Back up any per-server settings you want to keep, such as
-`main/cod4server.cfg`, before deleting.
-
-For `sftp_anglhz` on `28802`, add these exact permissions to the same
-sudoers drop-in before using Delete Server. Keep your existing `systemctl stop`
-and `systemctl daemon-reload` permissions. Adjust the instance and service
-paths if your server uses different ones.
+The [consolidated sudoers file](../intuitive-gamepanel.sudoers) retains the
+existing non-CoD4 permissions from the main host. Review it against your live file
+before installing; keep any local additions that other services still need.
+For a minimal change to the live file, use
+`sudo visudo -f /etc/sudoers.d/intuitive-gamepanel` and add:
 
 ```sudoers
-gamepanel ALL=(sftp_anglhz : gamepanel-games) NOPASSWD: /usr/bin/rm -rf -- /opt/game-servers/sftp_anglhz/cod4/28802
-gamepanel ALL=(root) NOPASSWD: /usr/bin/systemctl disable cod4-28802.service
-gamepanel ALL=(root) NOPASSWD: /usr/bin/rm -f -- /etc/systemd/system/cod4-28802.service
-gamepanel ALL=(root) NOPASSWD: /usr/bin/rm -f -- /etc/systemd/system/cod4-28802.service.d/override.conf
+# CoD4x file setup, service cleanup, and live logs for all instance ports.
+gamepanel ALL=(root) NOPASSWD: NOSETENV: /usr/local/sbin/gamepanel-cod4x
 ```
 
-If the server was already deleted by an older panel build, its unit or drop-in
-may remain on disk. Check `sudo systemctl cat cod4-28802.service` and archive
-the old files as an Ubuntu administrator before retrying. Any additional custom
-drop-ins are left alone and must be reviewed before reusing the port.
+Run `sudo visudo -c`. Keep your existing systemd unit creation and control
+rules. Once the new panel is running and tested, archive the obsolete per-port
+`/etc/sudoers.d/intuitive-gamepanel-cod4x` file outside `/etc/sudoers.d`.
+On a remote node, install the helper there too, use the agent account in the rule,
+and update and restart that agent.
+
+New instances can use any valid port without another sudoers edit. The chosen
+SFTP owner must have a matching home and an existing writable `cod4/` directory.
+The helper creates and removes files as that owner, not as root. On deletion
+it checks the base unit, stops and disables it, and removes the instance,
+the unit, and the panel's `override.conf`. It leaves the shared template and
+any other drop-ins alone. Back up per-instance settings first.
 
 ## First Start
 
@@ -108,18 +87,11 @@ sudo journalctl -u cod4-28802.service -n 80 --no-pager
 
 ## Live Console And RCON
 
-**Connect** reads systemd logs. It does not use the game's RCON password.
-Check the exact journal command as the panel account (`Ctrl+C` to stop):
+**Connect** reads systemd logs through the same helper. It does not use RCON.
+Check the rule as the panel account (`Ctrl+C` to stop):
 
 ```bash
-sudo -u gamepanel sudo -n /usr/bin/journalctl -u cod4-28802.service -n 200 -f --no-pager -o short-iso
-```
-
-If the command is denied and the panel does not already have a matching rule,
-authorize just this unit in the sudoers drop-in and validate it with `visudo`:
-
-```sudoers
-gamepanel ALL=(root) NOPASSWD: /usr/bin/journalctl -u cod4-28802.service -n 200 -f --no-pager -o short-iso
+sudo -u gamepanel sudo -n /usr/local/sbin/gamepanel-cod4x logs 28802
 ```
 
 **Send** uses the running game's RCON password. CoD4x uses `rcon_password`,

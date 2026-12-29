@@ -1,11 +1,10 @@
 import { execFile } from "node:child_process";
-import { access, lstat, readdir, readFile, stat } from "node:fs/promises";
-import { constants } from "node:fs";
+import { lstat, readdir, readFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { isCod1Version16ExecStart } from "@/lib/cod1-version";
 import { buildCodUo151ExecStart, buildCodUo16ExecStart, isCodUo16ExecStart } from "@/lib/coduo-version";
-import { COD4_CONFIG_FILE, GAME_PROFILES, isGameKey, type GameKey } from "@/lib/game-profiles";
+import { COD4_CONFIG_FILE, COD4X_HELPER, GAME_PROFILES, isGameKey, type GameKey } from "@/lib/game-profiles";
 
 const execFileAsync = promisify(execFile);
 const ALLOWED_ACTIONS = ["start", "stop", "restart"] as const;
@@ -158,17 +157,25 @@ async function pathExists(path: string) {
   }
 }
 
-function runAsCod4Owner(owner: string, command: string, ...args: string[]) {
-  assertSafePathSegment(owner, "CoD4x server owner");
-  if (["root", "game_root"].includes(owner) || /^\d+$/.test(owner)) {
-    throw new Error("CoD4x requires a non-root SFTP account.");
+async function runCod4xHelper(operation: "provision" | "delete", owner: string, port: string) {
+  if (getGameServersRoot() !== "/opt/game-servers" ||
+      getCallOfDuty4TemplateRoot() !== "/opt/game-servers/game_root/callofduty4" ||
+      getSystemdUnitDir() !== "/etc/systemd/system" ||
+      getGameServerGroup() !== "gamepanel-games" ||
+      (process.env.SFTP_GROUP || "gamepanel-sftp") !== "gamepanel-sftp") {
+    throw new Error("CoD4x helper requires the default game root, template, unit directory, and gamepanel groups.");
   }
-
-  // Instance folders are writable by the SFTP owner. Run file operations as that owner.
-  return execFileAsync("sudo", ["-n", "-u", owner, "-g", getGameServerGroup(), "--", command, ...args], {
-    timeout: 30_000,
-    windowsHide: true,
-  });
+  try {
+    await execFileAsync("sudo", ["-n", COD4X_HELPER, operation, owner, port], {
+      timeout: 120_000,
+      windowsHide: true,
+    });
+  } catch (error) {
+    const detail = error instanceof Error && "stderr" in error && typeof error.stderr === "string"
+      ? error.stderr.trim()
+      : "";
+    throw new Error(`CoD4x ${operation} failed. ${detail || "Check the installed CoD4x helper and sudoers rule."}`, { cause: error });
+  }
 }
 
 async function sudoSymlinkContents(sourceDirectory: string, targetDirectory: string, excludeNames: string[] = []) {
@@ -304,72 +311,6 @@ async function sudoSymlinkTopLevelFiles(sourceDirectory: string, targetDirectory
     }
 
     await sudoSymlinkFile(sourcePath, targetPath);
-  }
-}
-
-async function provisionCod4xFiles(serverDir: string, owner: string, binaryName: string) {
-  const template = getCallOfDuty4TemplateRoot();
-  const main = `${template}/main`;
-  const binary = `${template}/${binaryName}`;
-  const config = `${main}/${COD4_CONFIG_FILE}`;
-
-  for (const file of [binary, config]) {
-    if (!(await lstat(file).catch(() => null))?.isFile()) {
-      throw new Error(`CoD4x template requires a readable regular file at ${file}.`);
-    }
-  }
-  if (!(await stat(`${template}/zone`).catch(() => null))?.isDirectory()) {
-    throw new Error(`CoD4x template directory is missing or inaccessible: ${template}/zone`);
-  }
-  await access(binary, constants.X_OK).catch(() => {
-    throw new Error(`CoD4x template binary is not executable: ${binary}`);
-  });
-  const archives = (await readdir(main, { withFileTypes: true })).filter(
-    (entry) => entry.isFile() && /\.iwd$/i.test(entry.name),
-  );
-  if (archives.length === 0) {
-    throw new Error(`CoD4x template has no .iwd archives in ${main}.`);
-  }
-
-  async function copy(source: string, target: string, recursive = false) {
-    if (!(await pathExists(target))) {
-      await runAsCod4Owner(owner, SUDO_CP, recursive ? "-RnPT" : "-nPT", source, target);
-    }
-  }
-
-  async function link(source: string, target: string) {
-    if (!(await pathExists(target))) {
-      await runAsCod4Owner(owner, SUDO_LN, "-sT", source, target);
-    }
-  }
-
-  await runAsCod4Owner(owner, SUDO_MKDIR, "-p", `${serverDir}/main`);
-  await copy(binary, `${serverDir}/${binaryName}`);
-  await copy(config, `${serverDir}/main/${COD4_CONFIG_FILE}`);
-
-  for (const file of ["globalconfig.cfg", "steam_api.so", "steamclient.so", "runtime"]) {
-    if (await pathExists(`${template}/${file}`)) {
-      await copy(`${template}/${file}`, `${serverDir}/${file}`, file === "runtime");
-    }
-  }
-  await link(`${template}/zone`, `${serverDir}/zone`);
-  for (const archive of archives) {
-    await link(`${main}/${archive.name}`, `${serverDir}/main/${archive.name}`);
-  }
-
-  const instanceBinary = `${serverDir}/${binaryName}`;
-  const instanceConfig = `${serverDir}/main/${COD4_CONFIG_FILE}`;
-  if (!(await stat(instanceBinary).catch(() => null))?.isFile()) {
-    throw new Error(`CoD4x executable was not installed at ${instanceBinary}.`);
-  }
-  await access(instanceBinary, constants.X_OK).catch(() => {
-    throw new Error(`CoD4x instance binary is not executable: ${instanceBinary}`);
-  });
-  if (!(await stat(instanceConfig).catch(() => null))?.isFile()) {
-    throw new Error(`CoD4x config was not installed at ${instanceConfig}.`);
-  }
-  if (!(await stat(`${serverDir}/zone`).catch(() => null))?.isDirectory()) {
-    throw new Error(`CoD4x instance has no usable zone directory: ${serverDir}/zone`);
   }
 }
 
@@ -666,40 +607,13 @@ export async function deleteProvisionedServerDirectory(serviceName: string, fall
     }
 
     const unitPath = `${getSystemdUnitDir()}/${serviceName}`;
-    const overridePath = `${unitPath}.d/override.conf`;
-    const unitExists = await pathExists(unitPath);
-    const overrideExists = await pathExists(overridePath);
-    const systemOptions = { timeout: 30_000, windowsHide: true };
-    async function cleanUp(step: string, operation: () => Promise<unknown>) {
-      try {
-        await operation();
-      } catch (error) {
-        const detail = error instanceof Error && "stderr" in error && typeof error.stderr === "string"
-          ? error.stderr.trim()
-          : "";
-        throw new Error(`Could not ${step} for ${serviceName}.${detail ? ` ${detail}` : ""}`, { cause: error });
-      }
-    }
-
-    if (unitExists) {
-      const baseExecStart = await getBaseSystemdExecStart(serviceName, "");
-      if (originalExecStartForServer(baseExecStart, serverDirectory) === undefined) {
+    if (await pathExists(unitPath)) {
+      const base = await getBaseSystemdExecStart(serviceName, "");
+      if (originalExecStartForServer(base, serverDirectory) === undefined) {
         throw new Error(`${serviceName} does not point to this CoD4x instance. No files were removed.`);
       }
-      await cleanUp("stop the service", () => execFileAsync("sudo", ["-n", SUDO_SYSTEMCTL, "stop", serviceName], systemOptions));
-      await cleanUp("disable the service", () => execFileAsync("sudo", ["-n", SUDO_SYSTEMCTL, "disable", serviceName], systemOptions));
     }
-
-    if (await pathExists(serverDirectory)) {
-      await cleanUp("remove the instance directory", () => runAsCod4Owner(owner, SUDO_RM, "-rf", "--", serverDirectory));
-    }
-    if (overrideExists) {
-      await cleanUp("remove the startup override", () => execFileAsync("sudo", ["-n", SUDO_RM, "-f", "--", overridePath], systemOptions));
-    }
-    if (unitExists) {
-      await cleanUp("remove the unit file", () => execFileAsync("sudo", ["-n", SUDO_RM, "-f", "--", unitPath], systemOptions));
-    }
-    await cleanUp("reload systemd", () => execFileAsync("sudo", ["-n", SUDO_SYSTEMCTL, "daemon-reload"], systemOptions));
+    await runCod4xHelper("delete", owner, port);
     return { skipped: false, serverDirectory };
   }
 
@@ -1082,8 +996,8 @@ export function buildProvisionedServerConfig({
   const serverDir = `${root}/${ownerFolder}/${game}/${port}`;
   const serviceName = `${game}-${port}.service`;
   const effectiveBinaryName = binaryName || profile.defaultBinaryName;
-  if (game === "cod4" && !/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(effectiveBinaryName)) {
-    throw new Error("CoD4x binary must be a filename in the template root.");
+  if (game === "cod4" && effectiveBinaryName !== profile.defaultBinaryName) {
+    throw new Error("CoD4x provisioning requires cod4x18_dedrun.");
   }
   if (/[\r\n]/.test(name)) {
     throw new Error("Server name must be a single line.");
@@ -1148,11 +1062,7 @@ export async function provisionSystemdServer(config: {
     if (dropIns.some((file) => file.endsWith(".conf"))) {
       throw new Error(`Systemd drop-ins already exist for ${built.serviceName}. Remove or archive them before creating the server.`);
     }
-    await provisionCod4xFiles(
-      built.serverDir,
-      config.ownerFolder,
-      config.binaryName || GAME_PROFILES.cod4.defaultBinaryName,
-    );
+    await runCod4xHelper("provision", config.ownerFolder, String(config.port));
   } else {
     const owner = `${config.ownerFolder}:${getGameServerGroup()}`;
 

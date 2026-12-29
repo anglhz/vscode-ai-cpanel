@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import dgram from "node:dgram";
+import { COD4X_HELPER } from "@/lib/game-profiles";
 
 const SERVICE_NAME_PATTERN = /^[a-zA-Z0-9_.@:-]+\.service$/;
 const SUDO_JOURNALCTL = "/usr/bin/journalctl";
@@ -14,13 +15,17 @@ export function streamSystemdLogs(serviceName: string, signal: AbortSignal) {
   assertSafeServiceName(serviceName);
 
   const encoder = new TextEncoder();
+  const cod4Port = /^cod4-(\d+)\.service$/.exec(serviceName)?.[1];
+  const args = cod4Port
+    ? [COD4X_HELPER, "logs", cod4Port]
+    : [SUDO_JOURNALCTL, "-u", serviceName, "-n", "200", "-f", "--no-pager", "-o", "short-iso"];
   let cancelStream: (() => void) | undefined;
 
   return new ReadableStream<Uint8Array>({
     start(controller) {
       const journalctl = spawn(
         "sudo",
-        ["-n", SUDO_JOURNALCTL, "-u", serviceName, "-n", "200", "-f", "--no-pager", "-o", "short-iso"],
+        ["-n", ...args],
         {
           stdio: ["ignore", "pipe", "pipe"],
           windowsHide: true,

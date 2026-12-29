@@ -124,7 +124,7 @@ async function testCod4xLifecycleGuards() {
     await writeFile(overridePath, "[Service]\nExecStart=\nExecStart=/old/cod4x18_dedrun +map_rotate\n");
     await assert.rejects(provisionSystemdServer(cod4xInput), /drop-ins already exist/i);
     await rm(overridePath);
-    await assert.rejects(provisionSystemdServer(cod4xInput), /template requires a readable regular file/);
+    await assert.rejects(provisionSystemdServer(cod4xInput), /helper requires the default game root/);
   } finally {
     keys.forEach((key, index) => {
       const value = previous[index];
