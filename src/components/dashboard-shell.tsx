@@ -1635,13 +1635,14 @@ function ServerConfigEditor({
       return;
     }
 
-    const response = await fetch(`/api/servers/${server.id}`, { method: "DELETE" });
+    const response = await fetch(`/api/servers/${server.id}`, { method: "DELETE" }).catch(() => null);
 
-    if (response.ok) {
+    if (response?.ok) {
       setMessage("Server deleted.");
       await reload();
     } else {
-      setMessage("Could not delete server.");
+      const data = (await response?.json().catch(() => null)) as { error?: string } | null | undefined;
+      setMessage(data?.error ?? "Could not delete server. Check the panel service logs for details.");
     }
   }
 

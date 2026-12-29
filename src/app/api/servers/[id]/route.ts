@@ -181,13 +181,22 @@ export async function DELETE(_: Request, context: { params: Promise<{ id: string
       await remoteDeleteServer(server.node, server.systemdServiceName, server.execStart);
     }
   } catch (error) {
+    console.error("[server-delete] Host cleanup failed", { id, serviceName: server.systemdServiceName, error });
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Could not delete server directory." },
       { status: 500 },
     );
   }
 
-  await prisma.gameServer.delete({ where: { id } });
+  try {
+    await prisma.gameServer.delete({ where: { id } });
+  } catch (error) {
+    console.error("[server-delete] Database deletion failed", { id, serviceName: server.systemdServiceName, error });
+    return NextResponse.json(
+      { error: "Could not remove the server from the database. Check the panel service logs before retrying." },
+      { status: 500 },
+    );
+  }
 
   return NextResponse.json({ ok: true });
 }

@@ -670,25 +670,36 @@ export async function deleteProvisionedServerDirectory(serviceName: string, fall
     const unitExists = await pathExists(unitPath);
     const overrideExists = await pathExists(overridePath);
     const systemOptions = { timeout: 30_000, windowsHide: true };
+    async function cleanUp(step: string, operation: () => Promise<unknown>) {
+      try {
+        await operation();
+      } catch (error) {
+        const detail = error instanceof Error && "stderr" in error && typeof error.stderr === "string"
+          ? error.stderr.trim()
+          : "";
+        throw new Error(`Could not ${step} for ${serviceName}.${detail ? ` ${detail}` : ""}`, { cause: error });
+      }
+    }
+
     if (unitExists) {
       const baseExecStart = await getBaseSystemdExecStart(serviceName, "");
       if (originalExecStartForServer(baseExecStart, serverDirectory) === undefined) {
         throw new Error(`${serviceName} does not point to this CoD4x instance. No files were removed.`);
       }
-      await execFileAsync("sudo", ["-n", SUDO_SYSTEMCTL, "stop", serviceName], systemOptions);
-      await execFileAsync("sudo", ["-n", SUDO_SYSTEMCTL, "disable", serviceName], systemOptions);
+      await cleanUp("stop the service", () => execFileAsync("sudo", ["-n", SUDO_SYSTEMCTL, "stop", serviceName], systemOptions));
+      await cleanUp("disable the service", () => execFileAsync("sudo", ["-n", SUDO_SYSTEMCTL, "disable", serviceName], systemOptions));
     }
 
     if (await pathExists(serverDirectory)) {
-      await runAsCod4Owner(owner, SUDO_RM, "-rf", "--", serverDirectory);
+      await cleanUp("remove the instance directory", () => runAsCod4Owner(owner, SUDO_RM, "-rf", "--", serverDirectory));
     }
     if (overrideExists) {
-      await execFileAsync("sudo", ["-n", SUDO_RM, "-f", "--", overridePath], systemOptions);
+      await cleanUp("remove the startup override", () => execFileAsync("sudo", ["-n", SUDO_RM, "-f", "--", overridePath], systemOptions));
     }
     if (unitExists) {
-      await execFileAsync("sudo", ["-n", SUDO_RM, "-f", "--", unitPath], systemOptions);
+      await cleanUp("remove the unit file", () => execFileAsync("sudo", ["-n", SUDO_RM, "-f", "--", unitPath], systemOptions));
     }
-    await execFileAsync("sudo", ["-n", SUDO_SYSTEMCTL, "daemon-reload"], systemOptions);
+    await cleanUp("reload systemd", () => execFileAsync("sudo", ["-n", SUDO_SYSTEMCTL, "daemon-reload"], systemOptions));
     return { skipped: false, serverDirectory };
   }
 
