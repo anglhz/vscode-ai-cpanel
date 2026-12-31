@@ -53,7 +53,7 @@ export type StartupSettings = {
 };
 
 export function getRconPasswordCvar(serviceName: string) {
-  return serviceName.startsWith("cod4-") ? "rcon_password" : "rconpassword";
+  return /^cod[24]-/.test(serviceName) ? "rcon_password" : "rconpassword";
 }
 
 export function getRconPasswordFromExecStart(execStart: string, serviceName: string) {

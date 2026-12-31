@@ -24,7 +24,7 @@ not change the firewall.
 
 ## RCON
 
-CoD2 expects `rconpassword`. Use `+set rconpassword "YOUR_NEW_PASSWORD"` after
+CoD2 expects `rcon_password`. Use `+set rcon_password "YOUR_NEW_PASSWORD"` after
 `+exec server_config.cfg` and before the map command, or use the matching
 per-server configuration and panel RCON field. Save, restart the game server,
 and try `status` in the panel. Do not put instance passwords in the shared template.

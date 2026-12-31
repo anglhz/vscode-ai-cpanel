@@ -65,14 +65,16 @@ assert.equal(buildCod2ExecStart(cod2x, cod2Binary, true), cod2x);
 assert.equal(buildCod2ExecStart(cod2x, cod2Binary, false), cod2Base);
 assert.throws(() => buildCod2ExecStart(`/usr/bin/env LD_PRELOAD=other.so ${cod2Base}`, cod2Binary, false));
 const cod2Saved = composeExecStartFromExisting(
-  `${cod2x} +set rcon_password wrong`,
+  `${cod2x} +set rconpassword old +set rcon_password older`,
   "cod2-28803.service",
   { configFile: "server_config.cfg", rconPassword: "test-password" },
 );
 assert.equal(isCod2xExecStart(cod2Saved), true);
-assert.equal(cod2Saved.includes("+set rcon_password "), false);
+assert.equal(cod2Saved.match(/\+set rcon_?password/gi)?.length, 1);
 assert.equal(getRconPasswordFromExecStart(cod2Saved, "cod2-28803.service"), "test-password");
-assert.ok(cod2Saved.endsWith('+exec server_config.cfg +set rconpassword "test-password" +map mp_toujane'));
+assert.ok(cod2Saved.endsWith('+exec server_config.cfg +set rcon_password "test-password" +map mp_toujane'));
+assert.equal(getRconPasswordFromExecStart('+set rcon_password "example-password"', "cod2-28803.service"), "example-password");
+assert.equal(getRconPasswordFromExecStart("+set rconpassword old", "cod2-28803.service"), undefined);
 
 const cod4xInput = {
   name: "CoD4x Test",

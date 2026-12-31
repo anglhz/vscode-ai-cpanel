@@ -1804,7 +1804,7 @@ function ServerConfigEditor({
               />
             </label>
             <label className="block">
-              <span className="gp-eyebrow mb-2 block">{serverGame === "cod4" ? "rcon_password" : "rconpassword"}</span>
+              <span className="gp-eyebrow mb-2 block">RCON password</span>
               <input
                 name="rconPassword"
                 type="password"

@@ -78,9 +78,9 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const isCod2 = server.systemdServiceName.startsWith("cod2-");
   const configuredPassword = getRconPasswordFromExecStart(effectiveExecStart, server.systemdServiceName);
   if (isCod2 && configuredPassword === undefined &&
-      getRconPasswordFromExecStart(effectiveExecStart, "cod4-") !== undefined) {
+      getRconPasswordFromExecStart(effectiveExecStart, "cod1-") !== undefined) {
     return NextResponse.json({
-      error: "CoD2 uses rconpassword, not rcon_password. Correct ExecStart and restart the game server.",
+      error: "CoD2 uses rcon_password, not rconpassword. Correct ExecStart and restart the game server.",
     }, { status: 400 });
   }
 
