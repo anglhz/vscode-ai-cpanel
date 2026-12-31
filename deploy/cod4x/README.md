@@ -36,29 +36,9 @@ for the stock assets.
 
 ## One-Time Ubuntu Setup
 
-After pulling the code, install the helper from the checkout as an administrator.
-Never point sudoers at the copy inside the panel's writable checkout.
-
-```bash
-sudo install -o root -g root -m 0755 deploy/cod4x/gamepanel-cod4x /usr/local/sbin/gamepanel-cod4x
-```
-
-The [consolidated sudoers file](../intuitive-gamepanel.sudoers) retains the
-existing non-CoD4 permissions from the main host. Review it against your live file
-before installing; keep any local additions that other services still need.
-For a minimal change to the live file, use
-`sudo visudo -f /etc/sudoers.d/intuitive-gamepanel` and add:
-
-```sudoers
-# CoD4x file setup, service cleanup, and live logs for all instance ports.
-gamepanel ALL=(root) NOPASSWD: NOSETENV: /usr/local/sbin/gamepanel-cod4x
-```
-
-Run `sudo visudo -c`. Keep your existing systemd unit creation and control
-rules. Once the new panel is running and tested, archive the obsolete per-port
+Install the [shared host helper](../host-helper.md). Once the new panel is
+running and tested, archive the obsolete per-port
 `/etc/sudoers.d/intuitive-gamepanel-cod4x` file outside `/etc/sudoers.d`.
-On a remote node, install the helper there too, use the agent account in the rule,
-and update and restart that agent.
 
 New instances can use any valid port without another sudoers edit. The chosen
 SFTP owner must have a matching home and an existing writable `cod4/` directory.
@@ -91,7 +71,7 @@ sudo journalctl -u cod4-28802.service -n 80 --no-pager
 Check the rule as the panel account (`Ctrl+C` to stop):
 
 ```bash
-sudo -u gamepanel sudo -n /usr/local/sbin/gamepanel-cod4x logs 28802
+sudo -u gamepanel sudo -n /usr/local/sbin/gamepanel-host logs 28802
 ```
 
 **Send** uses the running game's RCON password. CoD4x uses `rcon_password`,

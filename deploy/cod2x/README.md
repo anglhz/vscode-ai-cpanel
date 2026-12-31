@@ -8,9 +8,8 @@ existing CoD2 v1.3 executable and assets in place.
 The toggle is available for local managed CoD2 servers to admins and assigned
 startup users. It requires `SYSTEMD_EXECSTART_WRITE_ENABLED=true`, the default
 game root and groups, and a unit that runs as its SFTP owner. Install the updated
-host helper using the [CoD4x helper instructions](../cod4x/README.md#one-time-ubuntu-setup).
-It keeps its existing path and sudoers rule, so no additional permission per
-instance or port is needed.
+[shared host helper](../host-helper.md). No additional permissions per
+instance or port are needed.
 
 Click **Upgrade to CoD2x**, then restart that game server. The helper uses a
 private copy of the library, replacing a legacy symlink without touching the

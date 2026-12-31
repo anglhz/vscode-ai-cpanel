@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 
-HELPER = runpy.run_path(str(Path(__file__).with_name("gamepanel-cod4x")))
+HELPER = runpy.run_path(str(Path(__file__).with_name("gamepanel-host")))
 
 
 class HelperTests(unittest.TestCase):

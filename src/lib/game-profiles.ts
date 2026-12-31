@@ -2,7 +2,7 @@ export const GAME_KEYS = ["cod1", "coduo", "cod2", "cod4", "ts3"] as const;
 export type GameKey = (typeof GAME_KEYS)[number];
 
 export const COD4_CONFIG_FILE = "cod4server.cfg";
-export const COD4X_HELPER = "/usr/local/sbin/gamepanel-cod4x";
+export const GAMEPANEL_HOST_HELPER = "/usr/local/sbin/gamepanel-host";
 
 export const GAME_PROFILES: Record<
   GameKey,

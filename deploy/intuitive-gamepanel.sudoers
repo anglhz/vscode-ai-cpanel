@@ -1,6 +1,6 @@
 # Intuitive Gamepanel sudoers (Ubuntu)
 # Legacy privileges are retained for existing features; they are not least-privilege.
-# Install the CoD4x helper under /usr/local/sbin as root before enabling its rule.
+# Install the shared host helper under /usr/local/sbin as root before enabling its rule.
 # Validate after editing with:
 # sudo visudo -cf /etc/sudoers.d/intuitive-gamepanel
 
@@ -118,4 +118,4 @@ gamepanel ALL=(root) NOPASSWD: /usr/bin/journalctl -u *.service -n * --no-pager 
 
 # CoD4x lifecycle and live logs; CoD2x private library installation.
 # Do not replace this with wildcard root permissions for cp, ln, or rm.
-gamepanel ALL=(root) NOPASSWD: NOSETENV: /usr/local/sbin/gamepanel-cod4x
+gamepanel ALL=(root) NOPASSWD: NOSETENV: /usr/local/sbin/gamepanel-host

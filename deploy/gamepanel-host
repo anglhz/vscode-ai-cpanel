@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Restricted Ubuntu host operations for CoD4x and CoD2x instances."""
+"""Restricted Ubuntu host operations for Intuitive Gamepanel."""
 
 import os
 from pathlib import Path
@@ -202,7 +202,7 @@ def delete_instance(unit, override_dir, owner, instance, uid, gid):
 def main(args):
     operation, owner, port = parse_args(args)
     if os.geteuid() != 0:
-        raise ValueError("The CoD4x helper must be run through its sudoers rule.")
+        raise ValueError("The gamepanel-host helper must be run through its sudoers rule.")
     name = f"cod4-{port}.service"
     if operation == "logs":
         os.execve("/usr/bin/journalctl",
@@ -226,4 +226,4 @@ if __name__ == "__main__":
     try:
         main(sys.argv[1:])
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
-        sys.exit(f"CoD4x: {error}")
+        sys.exit(f"gamepanel-host: {error}")

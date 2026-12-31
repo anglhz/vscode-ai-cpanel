@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import { isCod1Version16ExecStart } from "@/lib/cod1-version";
 import { buildCod2ExecStart } from "@/lib/cod2-version";
 import { buildCodUo151ExecStart, buildCodUo16ExecStart, isCodUo16ExecStart } from "@/lib/coduo-version";
-import { COD4_CONFIG_FILE, COD4X_HELPER, GAME_PROFILES, isGameKey, type GameKey } from "@/lib/game-profiles";
+import { COD4_CONFIG_FILE, GAMEPANEL_HOST_HELPER, GAME_PROFILES, isGameKey, type GameKey } from "@/lib/game-profiles";
 
 const execFileAsync = promisify(execFile);
 const ALLOWED_ACTIONS = ["start", "stop", "restart"] as const;
@@ -167,7 +167,7 @@ async function runCod4xHelper(operation: "provision" | "delete", owner: string, 
     throw new Error("CoD4x helper requires the default game root, template, unit directory, and gamepanel groups.");
   }
   try {
-    await execFileAsync("sudo", ["-n", COD4X_HELPER, operation, owner, port], {
+    await execFileAsync("sudo", ["-n", GAMEPANEL_HOST_HELPER, operation, owner, port], {
       timeout: 120_000,
       windowsHide: true,
     });
@@ -175,7 +175,7 @@ async function runCod4xHelper(operation: "provision" | "delete", owner: string, 
     const detail = error instanceof Error && "stderr" in error && typeof error.stderr === "string"
       ? error.stderr.trim()
       : "";
-    throw new Error(`CoD4x ${operation} failed. ${detail || "Check the installed CoD4x helper and sudoers rule."}`, { cause: error });
+    throw new Error(`CoD4x ${operation} failed. ${detail || "Check the installed gamepanel-host helper and sudoers rule."}`, { cause: error });
   }
 }
 
@@ -613,7 +613,7 @@ export async function setCod2xVersion(serviceName: string, fallbackExecStart: st
     });
     if (stdout.trim() !== owner) throw new Error("CoD2 systemd service must run as its instance owner.");
     try {
-      await execFileAsync("sudo", ["-n", COD4X_HELPER, "cod2x-install", owner, port], {
+      await execFileAsync("sudo", ["-n", GAMEPANEL_HOST_HELPER, "cod2x-install", owner, port], {
         timeout: 30_000,
         windowsHide: true,
       });
