@@ -116,6 +116,6 @@ gamepanel ALL=(root) NOPASSWD: /usr/bin/systemctl is-active *.service
 gamepanel ALL=(root) NOPASSWD: /usr/bin/journalctl -u *.service -n * -f --no-pager -o short-iso
 gamepanel ALL=(root) NOPASSWD: /usr/bin/journalctl -u *.service -n * --no-pager -o short-iso
 
-# CoD4x file setup, service cleanup, and live logs (all valid instance ports)
+# CoD4x lifecycle and live logs; CoD2x private library installation.
 # Do not replace this with wildcard root permissions for cp, ln, or rm.
 gamepanel ALL=(root) NOPASSWD: NOSETENV: /usr/local/sbin/gamepanel-cod4x

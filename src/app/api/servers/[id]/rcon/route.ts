@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { isIPv4 } from "node:net";
+import { networkInterfaces } from "node:os";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { getRconPasswordFromExecStart } from "@/lib/exec-start";
@@ -21,7 +23,9 @@ function getPublicIp(node?: { publicIp: string } | null) {
 }
 
 function getPortFromServer(execStart: string, serviceName: string) {
-  return execStart.match(/\+set\s+net_port\s+(\d+)/)?.[1] ?? serviceName.match(/^[a-zA-Z0-9_-]+-(\d+)\.service$/)?.[1] ?? null;
+  return [...execStart.matchAll(/(?:^|\s)\+set\s+net_port\s+(?:"(\d+)"|(\d+))(?=\s|$)/gi)]
+    .map((match) => match[1] ?? match[2]).at(-1)
+    ?? serviceName.match(/^[a-zA-Z0-9_-]+-(\d+)\.service$/)?.[1] ?? null;
 }
 
 function isVoiceServer(serviceName: string, execStart: string) {
@@ -67,15 +71,35 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
 
   const port = getPortFromServer(effectiveExecStart, server.systemdServiceName);
 
-  if (!port) {
+  if (!port || Number(port) < 1 || Number(port) > 65535) {
     return NextResponse.json({ error: "Server port could not be detected." }, { status: 400 });
+  }
+
+  const isCod2 = server.systemdServiceName.startsWith("cod2-");
+  const configuredPassword = getRconPasswordFromExecStart(effectiveExecStart, server.systemdServiceName);
+  if (isCod2 && configuredPassword === undefined &&
+      getRconPasswordFromExecStart(effectiveExecStart, "cod4-") !== undefined) {
+    return NextResponse.json({
+      error: "CoD2 uses rconpassword, not rcon_password. Correct ExecStart and restart the game server.",
+    }, { status: 400 });
+  }
+
+  const bindIp = isCod2
+    ? [...effectiveExecStart.matchAll(/(?:^|\s)\+set\s+net_ip\s+"?([0-9.]+)"?(?=\s|$)/gi)].at(-1)?.[1]
+    : undefined;
+  let host = isCod2 ? "127.0.0.1" : getPublicIp(server.node);
+  if (bindIp && bindIp !== "0.0.0.0") {
+    const localAddress = isIPv4(bindIp) && (bindIp.startsWith("127.") ||
+      Object.values(networkInterfaces()).some((addresses) => addresses?.some((address) => address.address === bindIp)));
+    if (!localAddress) return NextResponse.json({ error: "CoD2 net_ip is not a local IPv4 address." }, { status: 400 });
+    host = bindIp;
   }
 
   try {
     const output = await sendCodRcon({
-      host: getPublicIp(server.node),
+      host,
       port: Number(port),
-      password: getRconPasswordFromExecStart(effectiveExecStart, server.systemdServiceName) ?? server.rconPassword,
+      password: configuredPassword ?? server.rconPassword,
       command: parsed.data.command,
     });
 

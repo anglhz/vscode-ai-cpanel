@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Restricted Ubuntu host operations for CoD4x instances."""
+"""Restricted Ubuntu host operations for CoD4x and CoD2x instances."""
 
 import os
 from pathlib import Path
@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path("/opt/game-servers")
 TEMPLATE = ROOT / "game_root/callofduty4"
@@ -21,12 +22,12 @@ def parse_args(args):
     if len(args) == 2 and args[0] == "logs":
         operation, port = args
         owner = None
-    elif len(args) == 3 and args[0] in ("provision", "delete"):
+    elif len(args) == 3 and args[0] in ("provision", "delete", "cod2x-install"):
         operation, owner, port = args
         if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_-]{1,31}", owner) or owner == "game_root":
             raise ValueError("Invalid CoD4x owner.")
     else:
-        raise ValueError("Expected provision/delete OWNER PORT or logs PORT.")
+        raise ValueError("Expected provision/delete/cod2x-install OWNER PORT or logs PORT.")
     if not re.fullmatch(r"[1-9][0-9]{3,4}", port) or not 1024 <= int(port) <= 65535:
         raise ValueError("Invalid CoD4x port.")
     return operation, owner, port
@@ -70,6 +71,32 @@ def copy_missing(source, target, recursive=False):
 def link_missing(source, target):
     if not os.path.lexists(target):
         target.symlink_to(source)
+
+
+def install_cod2x_library(instance, source):
+    for path in (instance.parent.parent, instance.parent, instance):
+        directory(path)
+    if not (instance / "cod2_lnxded").is_file() or not os.access(instance / "cod2_lnxded", os.X_OK):
+        raise ValueError("CoD2 dedicated binary is missing or not executable.")
+
+    target = instance / "libCoD2x.so"
+    if not target.is_symlink() and os.path.lexists(target):
+        if not target.is_file() or not target.stat().st_size or not os.access(target, os.R_OK):
+            raise ValueError("Existing instance libCoD2x.so is not a readable, non-empty file.")
+        return
+    if source.is_symlink() or not source.is_file() or not source.stat().st_size:
+        raise ValueError(f"Install a regular libCoD2x.so at {source} first.")
+
+    # Replace the legacy symlink itself, never the shared library it targets.
+    with tempfile.NamedTemporaryFile(dir=instance, prefix=".cod2x-", delete=False) as copy:
+        temp = Path(copy.name)
+        try:
+            with source.open("rb") as original:
+                shutil.copyfileobj(original, copy)
+            copy.close()
+            temp.replace(target)
+        finally:
+            temp.unlink(missing_ok=True)
 
 
 def provision_files(instance, template):
@@ -181,6 +208,11 @@ def main(args):
         os.execve("/usr/bin/journalctl",
                   ["journalctl", "-u", name, "-n", "200", "-f", "--no-pager", "-o", "short-iso"], ENV)
     uid, gid = resolve_owner(owner)
+    if operation == "cod2x-install":
+        as_owner(uid, gid, lambda: install_cod2x_library(
+            ROOT / owner / "cod2" / port, ROOT / "game_root/callofduty2/libCoD2x.so",
+        ))
+        return
     instance = ROOT / owner / "cod4" / port
     unit = UNITS / name
     override_dir = UNITS / f"{name}.d"

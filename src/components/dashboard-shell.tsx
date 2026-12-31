@@ -1160,7 +1160,7 @@ function ServerRow({
     ? { count: players.playerCount, maxClients: players.maxClients }
     : playerSummary;
   const playerSummaryLabel = formatPlayerSummary(rowPlayerSummary);
-  const versionLabel = server.gameVersion === "CoD4x" ? server.gameVersion : server.gameVersion ? `v${server.gameVersion}` : "";
+  const versionLabel = /^\d/.test(server.gameVersion) ? `v${server.gameVersion}` : server.gameVersion;
 
   return (
     <details
@@ -1583,6 +1583,9 @@ function ServerConfigEditor({
   const serverGame = getServerGame(server);
   const canUpgradeCod16 = canEditFullStartup && !isVoiceServer && serverGame === "cod1";
   const canUpgradeCodUo16 = canEditFullStartup && !isVoiceServer && serverGame === "coduo";
+  const canToggleCod2x = canEditFullStartup && serverGame === "cod2" && (server.node?.isLocal ?? true);
+  const isCod2x = server.gameVersion === "CoD2x";
+  const [cod2xBusy, setCod2xBusy] = useState(false);
   const isCod16 = !isVoiceServer && serverGame === "cod1" && server.gameVersion === "1.6";
   const isCodUo16 = !isVoiceServer && serverGame === "coduo" && server.gameVersion.includes("UOx");
 
@@ -1675,6 +1678,29 @@ function ServerConfigEditor({
       await reload();
     } else {
       setMessage(data?.error ?? "Could not downgrade CoD1 server to v1.5.");
+    }
+  }
+
+  async function toggleCod2x() {
+    const enabled = !isCod2x;
+    if (!window.confirm(`${enabled ? "Enable CoD2x" : "Restore CoD2 v1.3"} for ${server.name}? The server will not restart automatically.`)) return;
+    setCod2xBusy(true);
+    try {
+      const response = await fetch(`/api/servers/${server.id}/cod2x`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      });
+      if (!response.ok) {
+        const data = (await response.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(data?.error ?? "Could not change the CoD2x setting.");
+      }
+      setMessage(enabled ? "CoD2x enabled. Restart the server to apply." : "CoD2 v1.3 restored. Restart the server to apply.");
+      await reload();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not change the CoD2x setting.");
+    } finally {
+      setCod2xBusy(false);
     }
   }
 
@@ -1818,6 +1844,12 @@ function ServerConfigEditor({
               className={`gp-btn ${isCod16 ? "gp-btn-warn" : "gp-btn-success"}`}
             >
               {isCod16 ? "Downgrade to v1.5" : "Upgrade to v1.6"}
+            </button>
+          ) : null}
+          {canToggleCod2x ? (
+            <button type="button" disabled={cod2xBusy} onClick={toggleCod2x}
+              className={`gp-btn ${isCod2x ? "gp-btn-warn" : "gp-btn-success"}`}>
+              {isCod2x ? "Downgrade to v1.3" : "Upgrade to CoD2x"}
             </button>
           ) : null}
           {canUpgradeCodUo16 ? (

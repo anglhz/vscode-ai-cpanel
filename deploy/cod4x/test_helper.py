@@ -11,11 +11,36 @@ HELPER = runpy.run_path(str(Path(__file__).with_name("gamepanel-cod4x")))
 
 
 class HelperTests(unittest.TestCase):
+    def test_cod2x_library_is_private_and_existing_copy_is_preserved(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            instance = root / "sftp_anglhz/cod2/28803"
+            instance.mkdir(parents=True)
+            binary = instance / "cod2_lnxded"
+            binary.write_text("test binary")
+            binary.chmod(0o755)
+            source = root / "libCoD2x.so"
+            source.write_bytes(b"shared release")
+            target = instance / source.name
+            if os.name != "nt":
+                target.symlink_to(source)
+
+            install = HELPER["install_cod2x_library"]
+            install(instance, source)
+            self.assertFalse(target.is_symlink())
+            self.assertEqual(target.read_bytes(), b"shared release")
+            target.write_bytes(b"instance update")
+            install(instance, source)
+            self.assertEqual(target.read_bytes(), b"instance update")
+            self.assertEqual(source.read_bytes(), b"shared release")
+
     def test_allowed_ports_and_arguments(self):
         parse = HELPER["parse_args"]
         self.assertEqual(parse(["provision", "sftp_anglhz", "28803"]),
                          ("provision", "sftp_anglhz", "28803"))
         self.assertEqual(parse(["logs", "28802"]), ("logs", None, "28802"))
+        self.assertEqual(parse(["cod2x-install", "sftp_anglhz", "28803"]),
+                         ("cod2x-install", "sftp_anglhz", "28803"))
         for args in (
             ["provision", "game_root", "28803"],
             ["delete", "../other", "28803"],

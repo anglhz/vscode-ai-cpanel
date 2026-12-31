@@ -3,6 +3,7 @@ import { lstat, readdir, readFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { isCod1Version16ExecStart } from "@/lib/cod1-version";
+import { buildCod2ExecStart } from "@/lib/cod2-version";
 import { buildCodUo151ExecStart, buildCodUo16ExecStart, isCodUo16ExecStart } from "@/lib/coduo-version";
 import { COD4_CONFIG_FILE, COD4X_HELPER, GAME_PROFILES, isGameKey, type GameKey } from "@/lib/game-profiles";
 
@@ -362,15 +363,6 @@ async function provisionCallOfDutyFiles({
   await sudoMakeExecutable(`${serverDir}/${binaryName}`);
   await sudoChownSymlink(owner, `${serverDir}/${binaryName}`);
 
-  if (game === "cod2") {
-    const cod2LibraryName = "libCoD2x.so";
-    const libraryPath = `${serverDir}/${cod2LibraryName}`;
-
-    await sudoSymlinkFile(`${templateRoot}/${cod2LibraryName}`, libraryPath);
-    await sudoMakeExecutable(libraryPath);
-    await sudoChownSymlink(owner, libraryPath);
-  }
-
   if (!(await pathExists(configTarget))) {
     await sudoCopyFile(configSource, configTarget);
     await execFileAsync("sudo", [SUDO_CHOWN, owner, configTarget], {
@@ -592,6 +584,48 @@ export async function getEffectiveSystemdExecStart(serviceName: string, fallback
   const state = await readSystemdOverrideState(serviceName);
 
   return state.execStart || fallbackExecStart;
+}
+
+export async function setCod2xVersion(serviceName: string, fallbackExecStart: string, enabled: boolean) {
+  const port = /^cod2-([1-9]\d{3,4})\.service$/.exec(serviceName)?.[1];
+  if (!port) throw new Error("CoD2x can only be toggled for managed CoD2 services.");
+  if (process.env.SYSTEMD_EXECSTART_WRITE_ENABLED !== "true") {
+    throw new Error("Startup changes are disabled on this host.");
+  }
+
+  const currentExecStart = await getEffectiveSystemdExecStart(serviceName, fallbackExecStart);
+  const instance = getServerDirectoryFromExecStart(currentExecStart);
+  const [owner, game, instancePort] = instance.slice(getGameServersRoot().length + 1).split("/");
+  if (game !== "cod2" || port !== instancePort) {
+    throw new Error("CoD2 instance path does not match the service port.");
+  }
+  const execStart = buildCod2ExecStart(currentExecStart, `${instance}/cod2_lnxded`, enabled);
+  if (enabled) {
+    if (getGameServersRoot() !== "/opt/game-servers" ||
+        getCallOfDuty2TemplateRoot() !== "/opt/game-servers/game_root/callofduty2" ||
+        getGameServerGroup() !== "gamepanel-games" ||
+        (process.env.SFTP_GROUP || "gamepanel-sftp") !== "gamepanel-sftp") {
+      throw new Error("CoD2x requires the default game root, CoD2 template, and gamepanel groups.");
+    }
+    const { stdout } = await execFileAsync(SUDO_SYSTEMCTL, ["show", "-p", "User", "--value", serviceName], {
+      timeout: 10_000,
+      windowsHide: true,
+    });
+    if (stdout.trim() !== owner) throw new Error("CoD2 systemd service must run as its instance owner.");
+    try {
+      await execFileAsync("sudo", ["-n", COD4X_HELPER, "cod2x-install", owner, port], {
+        timeout: 30_000,
+        windowsHide: true,
+      });
+    } catch (error) {
+      const detail = error instanceof Error && "stderr" in error && typeof error.stderr === "string"
+        ? error.stderr.trim()
+        : "";
+      throw new Error(detail || "Could not install libCoD2x.so. Check the installed gamepanel helper.", { cause: error });
+    }
+  }
+  if (execStart !== currentExecStart) await applySystemdExecStart(serviceName, execStart);
+  return execStart;
 }
 
 export async function deleteProvisionedServerDirectory(serviceName: string, fallbackExecStart: string) {

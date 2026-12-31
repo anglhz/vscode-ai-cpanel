@@ -5,6 +5,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isCod1Version16ExecStart } from "../src/lib/cod1-version";
+import { buildCod2ExecStart, isCod2xExecStart } from "../src/lib/cod2-version";
 import {
   buildCodUo151ExecStart,
   buildCodUo16ExecStart,
@@ -54,6 +55,24 @@ assert.equal(
   true,
 );
 assert.equal(repairedUox.includes("+set fs_homepath /usr/bin"), false);
+
+const cod2Binary = "/opt/game-servers/sftp_anglhz/cod2/28803/cod2_lnxded";
+const cod2Base = `${cod2Binary} +set net_port 28803 +exec server_config.cfg +map mp_toujane`;
+const cod2x = buildCod2ExecStart(cod2Base, cod2Binary, true);
+assert.equal(cod2x, `/usr/bin/env LD_PRELOAD=./libCoD2x.so ${cod2Base}`);
+assert.equal(isCod2xExecStart(cod2x), true);
+assert.equal(buildCod2ExecStart(cod2x, cod2Binary, true), cod2x);
+assert.equal(buildCod2ExecStart(cod2x, cod2Binary, false), cod2Base);
+assert.throws(() => buildCod2ExecStart(`/usr/bin/env LD_PRELOAD=other.so ${cod2Base}`, cod2Binary, false));
+const cod2Saved = composeExecStartFromExisting(
+  `${cod2x} +set rcon_password wrong`,
+  "cod2-28803.service",
+  { configFile: "server_config.cfg", rconPassword: "test-password" },
+);
+assert.equal(isCod2xExecStart(cod2Saved), true);
+assert.equal(cod2Saved.includes("+set rcon_password "), false);
+assert.equal(getRconPasswordFromExecStart(cod2Saved, "cod2-28803.service"), "test-password");
+assert.ok(cod2Saved.endsWith('+exec server_config.cfg +set rconpassword "test-password" +map mp_toujane'));
 
 const cod4xInput = {
   name: "CoD4x Test",

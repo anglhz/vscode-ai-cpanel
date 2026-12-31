@@ -90,7 +90,7 @@ function getExistingExecStartBase(
 ) {
   let base = existingExecStart.trim() || getExecStartBase(systemdServiceName);
   const managedSetNames = ["fs_game", "sv_punkbuster", "rconpassword"];
-  if (systemdServiceName.startsWith("cod4-")) managedSetNames.push("rcon_password");
+  if (/^cod[24]-/.test(systemdServiceName)) managedSetNames.push("rcon_password");
 
   for (const name of managedSetNames) {
     base = base.replace(new RegExp(`(?:^|\\s)\\+set\\s+${name}\\s+(?:"(?:\\\\.|[^"\\\\])*"|\\S+)`, "gi"), " ");
@@ -114,7 +114,7 @@ function composeExecStartFromBase(base: string, settings: StartupSettings, servi
     .replace(/(?:^|\s)\+map_rotate(?=\s|$)/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
-  const trailingMap = serviceName.startsWith("cod4-") ? baseWithoutMapRotate.match(/\s(\+map\s+[a-z0-9_]+)$/i) : null;
+  const trailingMap = /^cod[24]-/.test(serviceName) ? baseWithoutMapRotate.match(/\s(\+map\s+[a-z0-9_]+)$/i) : null;
   const parts = [trailingMap ? baseWithoutMapRotate.slice(0, trailingMap.index) : baseWithoutMapRotate];
   const fsGame = settings.fsGame?.trim();
   const configFile = settings.configFile?.trim();
